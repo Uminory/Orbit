@@ -1,35 +1,30 @@
-# Orbit
+# Orbit 0.1.0
 
-个人使用的非官方 Google Antigravity Remote 客户端。仅面向 Android 10 及以上 arm64-v8a 设备。无须电脑桥接。源码入口位于 app/src/main/java/dev/uminory/orbit。
+自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核，也没有第三方运行时依赖。
 
-## 构建和签名
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 2。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
 
-使用 JDK 21、Android SDK Platform 37.2、Build Tools 36.0.0。设置 ANDROID_HOME 或使用 Android Studio 打开工程。首次构建需要联网下载 Gradle 和 Mozilla GeckoView 等依赖。Windows 请将 ./gradlew 换成 gradlew.bat。
+## 使用与边界
+
+- 门户无地址栏，登录辅助页显示主机名。系统状态栏、手势区域、键盘保留安全间距。返回会查找前一个工作区历史条目，根页两秒内连按两次转后台。弹窗和抽屉是否响应后退取决于站点历史。
+- 切后台不销毁页面，恢复时不主动刷新。旋转和键盘变化由 Activity 处理。系统仍能暂停脚本或回收进程，流式请求及未发送草稿不保证保留。
+- 上传直接进入系统文档选择器，支持网页要求的多选和 MIME 类型，不申请存储或麦克风权限，不录音，不压缩。只在自己主动上传时选择文件。应用按顶层页面判断，无法认证发起选择的子框架。
+- 可直接访问的 HTTPS 文件确认后由系统 DownloadManager 保存至 Download/Orbit。系统会接收完整下载链接（可能含临时令牌），不附加 WebView Cookie。需要登录的文件、POST、blob 和 data 下载不支持，外域导航可能转交浏览器。
+- 保持系统 WebView 更新。基于默认 UA 移除 wv 和 Version 标记，不固定设备或 Chrome 版本。Google 仍可能拒绝嵌入登录。保留网页原生账号选择与 /u/N/ 路由，不读取 Cookie 内容，不改写 Storage。
+- 为登录兼容性允许第三方 Cookie，这也适用于工作区内嵌资源。离开前台会请求刷盘，持久性由站点和 WebView 决定。退出请使用网页登出或清除应用数据。
+- Policy.java 列出允许的 HTTPS 顶层主机。外部 HTTPS 用户点击需确认，其他跳转默认拦截。导航过滤不是网络防火墙，无法阻止所有 POST、子框架和页面资源请求。证书错误使用系统默认拒绝策略。无 JS 注入、原生 JS 接口、LAN、OTA、保活服务或网页通知。
+
+## 构建
+
+安装 JDK 21、Android SDK Platform 37.2 和 Build Tools 36.0.0。配置 ANDROID_HOME 或使用 Android Studio 打开工程。Windows 将 ./gradlew 替换为 gradlew.bat。
 
     ./gradlew :app:assembleRelease
 
-输出 app/build/outputs/apk/release/app-release-unsigned.apk。推荐使用 Android Studio 的 Generate Signed App Bundle or APK → APK → release 创建个人签名包。妥善离线保存密钥，后续覆盖安装使用同一密钥。不要将签名材料放入版本库。assembleDebug 仅用于测试。不要在调试包中登录主力账号。
+产物为 app/build/outputs/apk/release/app-release-unsigned.apk。用 Android Studio 的 Generate Signed App Bundle or APK 或 Android SDK apksigner 签名。不要将密钥或密码文件提交至仓库。若已装不同签名版本，先保存未同步内容再卸载。
 
-## 操作
+导航和 UA 的独立 JVM 检查（无需 Android SDK）
 
-- 打开后直达门户。保留系统状态和导航区域，无浏览器工具栏。Google 登录期间展示主机名。登录后清理返回历史，站内优先网页后退，根页面两秒内连按两次转入后台。抽屉是否响应后退取决于网页历史。
-- 点击网页附件按钮，可选择系统文件或图片，网页允许时支持多选。单批最多 16 个，合计不超过 256 MiB。选择器显示全部文件，仍需遵守网站允许的格式。
-- 选择录制音频并授予麦克风权限。五分钟内点“作为附件”将原始语音编码为 AAC/M4A 交给页面。切后台、超时或取消会放弃录音。没有语音转文字或独立模型 API。网页必须先触发文件输入并支持音频。选择后页面即可读取，不能假设必须点击发送才上传。
-- HTTPS 附件响应会打开系统另存为。下载利用已有响应流，不导出 Cookie。暂不支持分段续传、网页 blob 自定义下载及后台下载保障。中断后请删除不完整文件。
-- 非隐私 Gecko 会话使用应用私有配置文件。切换应用和旋转时尽量保持同一页面。进程被系统杀死后从主页重启，持久 Cookie 受站点策略控制。退出可使用网站登出；彻底重置请在 Android 设置中清除 Orbit 全部数据。
+    javac -d build/checks app/src/main/java/dev/uminory/orbit/Policy.java checks/NavigationCheck.java
+    java -cp build/checks dev.uminory.orbit.NavigationCheck
 
-## 安全边界
-
-MainActivity 仅允许两个 HTTPS 顶层主机 antigravity.google.com、accounts.google.com，外部 HTTPS 用户点击需确认。这里没有限制所有子资源或 iframe。文件请求按顶层站点判断，不验证具体子帧。只在自己主动点击上传时选文件。登录跳转到额外域、要求独立弹窗或 Google 拒绝嵌入环境时可能无法登录，请使用官方浏览器。未伪装 UA、读取登录 Cookie、注入 JS、实现 OTA 或常驻服务。
-
-Transfers 仅为用户主动录音申请麦克风。临时附件放在应用私有缓存，下一次创建 Activity 时清除超过一天的附件目录，系统也可能提前回收。网页通知、页面直接使用麦克风或摄像头、目录上传均未启用。GeckoView 有自己的网络与存储行为，顶层导航限制不代表所有通信均在两个域名内。定期核对 Mozilla 安全更新并手动升级 GeckoView 依赖。
-
-## 真机验收建议
-
-使用测试账号验证登录、账号切换、重启持久化、IME 遮挡、旋转和返回手势。测试单选、多选、拒绝录音权限、切后台取消、短音频发送及回放、下载内容一致性和外链确认。确认服务端确实接受音频后再依赖此功能。
-
-## 依赖核验
-
-- Gradle 9.4.1 Wrapper JAR SHA-256 为 55243ef57851f12b070ad14f7f5bb8302daceeebc5bce5ece5fa6edb23e1145c。发行包校验值在 gradle-wrapper.properties。
-- GeckoView 162.0.20261214154921 AAR SHA-256 为 e44d0062d8b3e36effc1d1a1e7069ec7eeed390861973211edbc3dd871dbf7dc，与 Mozilla Maven 模块元数据一致。
-- GeckoView 的 Manifest 还声明网络状态、唤醒锁和音频设置权限。Orbit 没有后台保活任务。可用 Android Studio APK Analyzer 核对合并清单。
+首次真机验收建议使用测试账号，检查首次登录完整跳转、多账号路径、重启会话、附件多选、下载、旋转、键盘和后台切换。构建成功不能证明 Google 服务端兼容性。
