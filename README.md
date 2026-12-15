@@ -28,3 +28,9 @@
     java -cp build/checks dev.uminory.orbit.NavigationCheck
 
 首次真机验收建议使用测试账号，检查首次登录完整跳转、多账号路径、重启会话、附件多选、下载、旋转、键盘和后台切换。构建成功不能证明 Google 服务端兼容性。
+
+## 0.1.0 同版本修订（versionCode 2）
+
+- 登录地区域名来自 [Google 支持的域名清单](https://www.google.com/supported_domains) 的 187 项静态快照。只匹配 accounts 加完整清单域名，不允许任意后缀、额外子域或非标准端口。清单表示 Google 域名范围，不能证明每个主机都实际用于登录。客户端运行时不下载列表。更新时可将官方纯文本保存到本地，把路径作为 NavigationCheck 的第一个参数做全表检查。
+- 保留 Chromium 的 LOAD_DEFAULT 与私有 HTTP 缓存。检查匿名首页时，文档返回 no-store，一份带版本标识的 gstatic 脚本返回 public, immutable, max-age=31536000 并按 Origin 和 Accept-Encoding 区分。具体以每次响应为准。未打包 HTML、注入预加载、接管请求或绕开服务器缓存策略。重新验证、资源 URL 变化、系统回收缓存都可能导致重新下载。
+- 在窗口安装前发起首页请求，本地启动图标在页面提交可见、加载结束或出错时隐藏，无固定等待。首次加载和同一前端版本下的二次冷启动应分别实测。用强制停止后重新打开模拟冷启动，不要清除数据或缓存。启动图标消失不等于 SPA 已可交互。

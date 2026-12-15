@@ -15,6 +15,7 @@ public final class MainActivity extends Activity {
     private TextView origin;
     private ProgressBar progress;
     private Button retry;
+    private ImageView launchIcon;
     private ValueCallback<Uri[]> selection;
     private int pickerId = 100;
     private boolean signedInRoute;
@@ -25,39 +26,10 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         WebView.setWebContentsDebuggingEnabled(false);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        origin = new TextView(this);
-        origin.setGravity(Gravity.CENTER);
-        origin.setPadding(0, 12, 0, 12);
-        origin.setVisibility(View.GONE);
-        root.addView(origin, -1, -2);
-        FrameLayout frame = new FrameLayout(this);
         page = new WebView(this);
-        frame.addView(page);
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        frame.addView(progress, -1, Math.round(4 * getResources().getDisplayMetrics().density));
-        retry = new Button(this);
-        retry.setText("页面加载失败 · 返回首页重试");
-        retry.setVisibility(View.GONE);
-        retry.setOnClickListener(v -> page.loadUrl(Policy.HOME));
-        frame.addView(retry, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        root.addView(frame, -1, -1);
-        setContentView(root);
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((v, insets) -> {
-                var p = insets.getInsets(WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(p.left, p.top, p.right, p.bottom);
-                return WindowInsets.CONSUMED;
-            });
-        }
-        if (Build.VERSION.SDK_INT >= 33)
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
-
         WebSettings s = page.getSettings();
+        // Chromium handles Vary, freshness and revalidation, including versioned gstatic URLs.
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
@@ -72,7 +44,47 @@ public final class MainActivity extends Activity {
         page.setDownloadListener((url, ua, disposition, mime, size) -> {
             if (Policy.workspace(page.getUrl())) Downloads.offer(this, url, disposition, mime);
         });
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        origin = new TextView(this);
+        origin.setGravity(Gravity.CENTER);
+        origin.setPadding(0, 12, 0, 12);
+        origin.setVisibility(View.GONE);
+        root.addView(origin, -1, -2);
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(page);
+        launchIcon = new ImageView(this);
+        launchIcon.setImageResource(R.drawable.orbit);
+        launchIcon.setBackgroundColor((getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                ? 0xff111827 : 0xfff8fafc);
+        launchIcon.setScaleType(ImageView.ScaleType.CENTER);
+        launchIcon.setClickable(true);
+        frame.addView(launchIcon);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        frame.addView(progress, -1, Math.round(4 * getResources().getDisplayMetrics().density));
+        retry = new Button(this);
+        retry.setText("页面加载失败 · 返回首页重试");
+        retry.setVisibility(View.GONE);
+        retry.setOnClickListener(v -> page.loadUrl(Policy.HOME));
+        frame.addView(retry, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        // All callback targets exist before navigation; overlap loading with window setup.
         page.loadUrl(Policy.HOME);
+        root.addView(frame, -1, -1);
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                var p = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(p.left, p.top, p.right, p.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
     }
 
     private final class Browser extends WebViewClient {
@@ -111,11 +123,19 @@ public final class MainActivity extends Activity {
             origin.setVisibility(login ? View.VISIBLE : View.GONE);
         }
 
+        @Override public void onPageCommitVisible(WebView v, String url) {
+            launchIcon.setVisibility(View.GONE);
+        }
+
         @Override public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) retry.setVisibility(View.VISIBLE);
+            if (request.isForMainFrame()) {
+                launchIcon.setVisibility(View.GONE);
+                retry.setVisibility(View.VISIBLE);
+            }
         }
 
         @Override public void onPageFinished(WebView v, String url) {
+            launchIcon.setVisibility(View.GONE);
             if (signedInRoute && Policy.workspace(url) && url.equals(v.getUrl())) {
                 signedInRoute = false;
                 v.clearHistory();
