@@ -94,9 +94,14 @@ final class PageDownload {
         String name = Downloads.name("https://antigravity.google.com/download", disposition, mime);
         active = true;
         if (opaque) {
-            String problem = preview.prepare(url);
-            if (problem == null) confirm(name, mime, null);
-            else explain(problem);
+            // Anchor notifications and DownloadListener use different WebView queues.
+            ui.postDelayed(() -> {
+                if (!active) return;
+                if (!Policy.workspace(page.getUrl())) { cancel(); return; }
+                String problem = preview.prepare(url);
+                if (problem == null) confirm(name, mime, null);
+                else explain(problem);
+            }, 80);
         } else if (blob) {
             pinned = true;
             String script = PIN.replace("SLOT", key).replace("URL_VALUE", JSONObject.quote(url));

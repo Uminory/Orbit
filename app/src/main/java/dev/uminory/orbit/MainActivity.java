@@ -316,6 +316,9 @@ public final class MainActivity extends Activity {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (preview != null && page != null && event.getActionMasked() == MotionEvent.ACTION_DOWN
+                && !recovery.isShown() && !launchIcon.isShown() && Policy.workspace(page.getUrl()))
+            preview.touch();
         if (hold != null && page != null && !recovery.isShown() && !launchIcon.isShown())
             hold.observe(event);
         return super.dispatchTouchEvent(event);

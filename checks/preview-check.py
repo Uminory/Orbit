@@ -11,6 +11,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=shutil.which('chromium'))
     page = browser.new_page()
     page.route('**/*', lambda r: r.fulfill(content_type='text/html', body="""
+        <button onclick="frames[0].postMessage('save','*')">Save</button>
         <iframe sandbox="allow-scripts allow-downloads"
                 srcdoc="<a download='example.bin'>Download</a>"></iframe>"""))
     page.goto('https://antigravity.google.com/')
@@ -31,27 +32,35 @@ with sync_playwright() as p:
 
     evaluate('self.OrbitFilePort={postMessage(x){self.packet=x}};' + script)
     assert frame.evaluate('typeof self.OrbitFilePort') == 'undefined'
-    for revoke in (False, True):
-        url = frame.evaluate("""revoke => {
+    assert evaluate('self.packet') == 'ready'
+    evaluate('self.packet=null')
+    for mode in ('direct', 'revoke', 'toolbar'):
+        url = frame.evaluate("""mode => {
             const a = document.querySelector('a');
             const url = URL.createObjectURL(new Blob([new Uint8Array(800001).fill(253)]));
-            if (revoke) a.href = url;
-            a.onclick = e => { e.preventDefault(); if (revoke) URL.revokeObjectURL(url); };
-            a.click();
+            if (mode !== 'direct') a.href = url;
+            a.onclick = e => {
+                e.preventDefault();
+                if (mode !== 'direct') URL.revokeObjectURL(url);
+            };
+            if (mode === 'toolbar') {
+                window.onmessage = e => {
+                    if (e.source === parent && e.data === 'save') {
+                        a.click();
+                        window.saved = true;
+                    }
+                };
+            }
             return url;
-        }""", revoke)
+        }""", mode)
         assert url.startswith('blob:null/')
         assert evaluate('self.packet') is None
-        if revoke:
-            # Recreate the link after the untrusted click revoked it.
-            url = frame.evaluate("""() => document.querySelector('a').href =
-                URL.createObjectURL(new Blob([new Uint8Array(800001).fill(253)]))""")
-            frame.evaluate("""() => {
-                const a = document.querySelector('a');
-                a.onclick = e => {e.preventDefault(); URL.revokeObjectURL(a.href)};
-            }""")
-        frame.locator('a').click()
-        assert evaluate('self.packet') == 'touch'
+        if mode == 'toolbar':
+            page.locator('button').click()
+            frame.wait_for_function('window.saved === true')
+        else:
+            frame.locator('a').click()
+        assert evaluate('self.packet') == ('touch' if mode == 'direct' else url)
         send(url)
         send('read:0')
         assert evaluate('self.packet') == '0:size:800001'

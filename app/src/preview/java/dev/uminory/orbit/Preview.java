@@ -5,6 +5,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import androidx.webkit.*;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 
 // Only the isolated world sees OrbitFilePort. No page-world or addJavascriptInterface fallback.
 final class Preview {
@@ -14,31 +15,34 @@ final class Preview {
           if (self === top || self.origin !== 'null' || !chain.length ||
               chain[chain.length-1] !== 'https://antigravity.google.com') return;
           const port = self.OrbitFilePort;
-          let job, pinned, last = -Infinity;
+          let job, pinned;
+          addEventListener('pageshow', () => port.postMessage('ready'));
+          addEventListener('pagehide', () => {
+            job=pinned=null;
+            port.postMessage('gone');
+          });
           function openBlob(url) {
             return fetch(url, {credentials:'omit',redirect:'error'})
               .then(r => r.ok ? r.blob() : null).catch(() => null);
           }
           function arm(e) {
             if (!e.isTrusted) return;
-            last = performance.now();
             port.postMessage('touch');
           }
           addEventListener('pointerdown', arm, true);
           addEventListener('click', arm, true);
           // A connected anchor may be revoked before Android calls DownloadListener.
           addEventListener('click', e => {
-            if (performance.now()-last > 5000) return;
             const a=e.composedPath().find(n => n instanceof HTMLAnchorElement && n.hasAttribute('download'));
             if (!a || !/^blob:null[/][0-9a-fA-F-]{36}$/.test(a.href)) return;
+            if (pinned && !e.isTrusted) return;
             const item=pinned={url:a.href,file:openBlob(a.href)};
+            port.postMessage(a.href);
             setTimeout(() => { if (pinned === item) pinned=null; },5000);
           }, true);
           port.onmessage = async ({data}) => {
             if (data === 'drop') { job = null; return; }
             if (data.startsWith('blob:null/')) {
-              if (performance.now()-last > 5000) return;
-              last = -Infinity;
               job={offset:0,file:pinned?.url === data ? pinned.file : openBlob(data)};
               pinned=null;
               return;
@@ -63,12 +67,15 @@ final class Preview {
             } catch (_) {}
             if (current === job) port.postMessage(prefix+reply);
           };
+          port.postMessage('ready');
         })()
         """;
 
     private boolean supported;
     private JavaScriptReplyProxy recent, owner;
-    private long touched;
+    private final IdentityHashMap<JavaScriptReplyProxy, String> frames = new IdentityHashMap<>();
+    private long gestureUntil, frameUntil;
+    private boolean overflow;
     private int sequence;
     private ValueCallback<String> waiting;
 
@@ -83,9 +90,17 @@ final class Preview {
                     (v, msg, origin, main, sender) -> {
                         if (main || !Policy.workspace(v.getUrl())) return;
                         String data = msg.getData();
-                        if ("touch".equals(data)) {
+                        if ("gone".equals(data)) {
+                            frames.remove(sender);
+                            if (recent == sender) recent = null;
+                        } else if ("ready".equals(data)) {
+                            register(sender, null);
+                        } else if ("touch".equals(data)) {
                             recent = sender;
-                            touched = SystemClock.elapsedRealtime();
+                            frameUntil = SystemClock.elapsedRealtime() + 5000;
+                        } else if (data != null && data.startsWith("blob:null/") && data.length() == 46) {
+                            register(sender, data);
+                            v.postDelayed(() -> frames.replace(sender, data, null), 5000);
                         } else if (waiting != null && owner == sender && data != null
                                 && data.startsWith(sequence + ":") && data.length() < 262180) {
                             var cb = waiting;
@@ -99,13 +114,40 @@ final class Preview {
         } catch (UnsupportedOperationException | IllegalArgumentException ignored) {}
     }
 
+    private void register(JavaScriptReplyProxy sender, String link) {
+        if (frames.size() >= 32 && !frames.containsKey(sender)) overflow = true;
+        else if (link != null || !frames.containsKey(sender)) frames.put(sender, link);
+    }
+
+    void touch() {
+        recent = null;
+        frames.replaceAll((key, value) -> null);
+        gestureUntil = SystemClock.elapsedRealtime() + 5000;
+    }
+
     String prepare(String url) {
         if (!supported) return "当前 WebView 不支持隔离下载，请更新系统 WebView";
         if (!url.matches("blob:null/[0-9a-fA-F-]{36}")) return "不支持的临时文件标识";
-        if (recent == null || SystemClock.elapsedRealtime()-touched > 5000)
-            return "未检测到预览框内的点击，请在预览中重新点下载";
-        owner = recent;
+        long now = SystemClock.elapsedRealtime();
+        boolean direct = recent != null && now < frameUntil;
+        if (!direct && now >= gestureUntil) return "未检测到近期操作，请重新点击下载";
+        // The toolbar can be outside the frame that dispatches the anchor click.
+        // Prefer an exact match. Never send a blob capability to multiple frames.
+        for (var entry : frames.entrySet()) {
+            if (url.equals(entry.getValue())) {
+                if (owner != null) { owner = null; return "多个预览框报告同一链接"; }
+                owner = entry.getKey();
+            }
+        }
+        if (owner == null && direct) owner = recent;
+        if (owner == null) {
+            if (overflow || frames.size() > 1) return "多个隔离框架，未匹配到下载链接";
+            if (frames.isEmpty()) return "未发现已连接的隔离框架";
+            owner = frames.keySet().iterator().next();
+        }
+        frames.replaceAll((key, value) -> null);
         recent = null;
+        gestureUntil = frameUntil = 0;
         try { owner.postMessage(url); }
         catch (RuntimeException e) { owner = null; return "预览页面已关闭"; }
         return null;
@@ -125,5 +167,11 @@ final class Preview {
         }
     }
 
-    void reset() { release(); recent = null; }
+    void reset() {
+        release();
+        frames.clear();
+        overflow = false;
+        recent = null;
+        gestureUntil = frameUntil = 0;
+    }
 }
