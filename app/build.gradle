@@ -5,11 +5,18 @@ android {
     defaultConfig {
         minSdk 29
         targetSdk 36
-        versionCode 8
-        versionName '0.2.2'
+        versionCode 9
+        versionName '0.2.3'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+// Opt in explicitly. The default build keeps its platform-only dependency graph.
+def previewDownloads = providers.gradleProperty('previewDownloads').isPresent()
+android.sourceSets.main.java.srcDir(previewDownloads ? 'src/preview/java' : 'src/basic/java')
+if (previewDownloads) {
+    dependencies { implementation 'androidx.webkit:webkit:1.18.0' }
 }

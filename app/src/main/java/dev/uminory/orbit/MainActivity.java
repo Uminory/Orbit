@@ -14,6 +14,7 @@ public final class MainActivity extends Activity {
     private WebView page;
     private Microphone microphone;
     private PageDownload localDownload;
+    private Preview preview;
     private TextView origin;
     private ProgressBar progress;
     private Recovery recovery;
@@ -65,6 +66,7 @@ public final class MainActivity extends Activity {
         s.setUserAgentString(Policy.browserUA(s.getUserAgentString()));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, true);
+        preview = new Preview(page);
         page.setWebViewClient(new Browser());
         page.setWebChromeClient(new Chrome());
         page.setDownloadListener((url, ua, disposition, mime, size) -> {
@@ -122,7 +124,7 @@ public final class MainActivity extends Activity {
             note("请先完成当前下载");
             return false;
         }
-        localDownload = new PageDownload(this, page);
+        localDownload = new PageDownload(this, page, preview);
         return true;
     }
 
@@ -163,6 +165,7 @@ public final class MainActivity extends Activity {
 
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
             if (localDownload != null) localDownload.abandon();
+            preview.reset();
             microphone.deny();
             complete(null);
             recovery.clear();
@@ -402,6 +405,7 @@ public final class MainActivity extends Activity {
     }
     private void dispose() {
         if (localDownload != null) localDownload.abandon();
+        preview.reset();
         backHint.removeCallbacks(slowLoad);
         resetBack();
         hold.cancel();

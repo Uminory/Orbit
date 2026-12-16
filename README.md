@@ -1,8 +1,20 @@
-# Orbit 0.2.2
+# Orbit 0.2.3
 
-自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核，也没有第三方运行时依赖。
+自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核。默认基础版没有第三方运行时依赖。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 8。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 9。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+
+## 0.2.3 不透明来源下载实验
+
+基础版仍提示 blob:null/。要测试隔离预览框下载，使用以下命令构建实验版（额外引入 AndroidX WebKit 1.18.0 及其传递依赖）。两版包名、版本号与输出路径相同。
+
+    ./gradlew -PpreviewDownloads :app:assembleRelease
+
+- 需要系统 WebView 支持 JS_INJECTION_IN_FRAME_AND_WORLD 和 WEB_MESSAGE_LISTENER。若提示不支持，更新系统 WebView 后重试。没有向页面世界注入接口的兼容模式。
+- 实验版在所有框架的独立脚本世界注册消息端口和启动脚本。只有顶层为 Antigravity 工作区的不透明子框架会监听可信点击或按下事件。Android 只向最近 5 秒内交互的一个框架发送下载回调中的 blob:null/ 标识。WebView 不提供下载发起框架，此匹配可能失败。
+- 框架尝试在本地读取临时文件。对挂在文档内的下载链接，点击时可提前保留对象最多 5 秒以应对立即撤销。仅收到匹配的下载请求且用户确认后才向应用分块传送并保存到 Download/Orbit，限制 128 MiB。没有修改网页的 fetch、URL.createObjectURL 或 click 方法。
+- 若提示未检测到点击，请直接在预览内点下载。若文件在其他框架或 Worker 中生成、链接提前撤销、脚本受限或框架已关闭，仍可能无法读取。请保留提示文字，无需提供临时链接。
+- 桌面回归测试需要 Python Playwright 和 Chromium，在仓库根目录运行 python3 checks/preview-check.py。测试模拟消息端口，验证沙箱内的普通读取、点击后立即撤销、二进制内容和释放。Android 回调和实际站点仍需真机验证。
 
 ## 0.2.2 临时文件诊断与文本保存
 
@@ -43,7 +55,7 @@
 - 可直接访问的 HTTPS 文件确认后由系统 DownloadManager 保存至 Download/Orbit。系统会接收完整下载链接（可能含临时令牌），不附加 WebView Cookie。需要附加 Cookie 的下载以及 POST 下载仍不支持，外域导航可能转交浏览器。
 - 保持系统 WebView 更新。基于默认 UA 移除 wv 和 Version 标记，不固定设备或 Chrome 版本。Google 仍可能拒绝嵌入登录。保留网页原生账号选择与 /u/N/ 路由，不读取 Cookie 内容，不改写 Storage。
 - 为登录兼容性允许第三方 Cookie，这也适用于工作区内嵌资源。离开前台会请求刷盘，持久性由站点和 WebView 决定。退出请使用网页登出或清除应用数据。
-- Policy.java 列出允许的 HTTPS 顶层主机。外部 HTTPS 用户点击需确认，其他跳转默认拦截。导航过滤不是网络防火墙，无法阻止所有 POST、子框架和页面资源请求。证书错误使用系统默认拒绝策略。无常驻脚本、原生 JS 接口、LAN、OTA、保活服务或网页通知。
+- Policy.java 列出允许的 HTTPS 顶层主机。外部 HTTPS 用户点击需确认，其他跳转默认拦截。导航过滤不是网络防火墙，无法阻止所有 POST、子框架和页面资源请求。证书错误使用系统默认拒绝策略。基础版无常驻脚本。两个版本均无网页可见的原生 JS 接口、LAN、OTA、保活服务或网页通知。
 
 ## 构建
 

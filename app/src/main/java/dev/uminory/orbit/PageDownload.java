@@ -25,6 +25,8 @@ final class PageDownload {
     private final String key = "window.__orbit_" + UUID.randomUUID().toString().replace("-", "");
     private boolean active;
     private boolean pinned;
+    private final Preview preview;
+    private boolean opaque;
     private final Runnable timeout = () -> finish("页面未响应，请重新下载");
 
     boolean active() { return active; }
@@ -34,7 +36,8 @@ final class PageDownload {
     private Uri file;
     private OutputStream out;
 
-    PageDownload(Activity activity, WebView page) {
+    PageDownload(Activity activity, WebView page, Preview preview) {
+        this.preview = preview;
         this.activity = activity;
         this.page = page;
         resolver = activity.getContentResolver();
@@ -76,7 +79,8 @@ final class PageDownload {
         if ((!blob && url.length() > LocalFile.MAX_DATA) || (blob && url.length() > 2048)) {
             note("文件链接过大，无法保存"); return;
         }
-        if (blob) {
+        opaque = url.startsWith("blob:null/");
+        if (blob && !opaque) {
             String problem = LocalFile.blobProblem(url);
             if (problem != null) {
                 active = true;
@@ -89,7 +93,11 @@ final class PageDownload {
         catch (IllegalArgumentException e) { note("文件链接格式错误"); return; }
         String name = Downloads.name("https://antigravity.google.com/download", disposition, mime);
         active = true;
-        if (blob) {
+        if (opaque) {
+            String problem = preview.prepare(url);
+            if (problem == null) confirm(name, mime, null);
+            else explain(problem);
+        } else if (blob) {
             pinned = true;
             String script = PIN.replace("SLOT", key).replace("URL_VALUE", JSONObject.quote(url));
             ui.postDelayed(timeout, 15000);
@@ -191,12 +199,12 @@ final class PageDownload {
         // The script starts the next slice while returning the previous one.
         long next = expected < 0 ? 0 : Math.min(expected, offset + 196608);
         ui.postDelayed(timeout, 15000);
-        page.evaluateJavascript(READ.replace("SLOT", key).replace("OFFSET", Long.toString(next)), raw -> {
+        android.webkit.ValueCallback<String> result = raw -> {
             ui.removeCallbacks(timeout);
             if (!active) return;
             if ("\"wait\"".equals(raw)) { ui.postDelayed(() -> poll(waits+1), 40); return; }
             if (raw == null || !raw.startsWith("\"") || raw.length() > 262146 || "\"error\"".equals(raw)) {
-                finish(expected < 0 ? "同源 blob 读取失败 · 链接可能已失效或被页面限制" : "同源 blob 分块读取中断"); return;
+                finish(expected < 0 ? "临时文件读取失败 · 链接可能已失效或被页面限制" : "临时文件分块读取中断"); return;
             }
             String value = raw.substring(1, raw.length()-1);
             if (expected < 0) {
@@ -218,7 +226,9 @@ final class PageDownload {
                     });
                 } catch (Exception e) { ui.post(() -> finish("写入失败，请重新下载")); }
             });
-        });
+        };
+        if (opaque) preview.read(value -> result.onReceiveValue(value == null ? null : "\"" + value + "\""));
+        else page.evaluateJavascript(READ.replace("SLOT", key).replace("OFFSET", Long.toString(next)), result);
     }
 
     void cancel() { finish(""); }
@@ -227,6 +237,7 @@ final class PageDownload {
     private void finish(String error) {
         if (!active) return;
         active = false;
+        if (opaque) preview.release();
         ui.removeCallbacks(timeout);
         if (dialog != null) dialog.dismiss();
         dialog = null;
