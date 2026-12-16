@@ -1,8 +1,14 @@
-# Orbit 0.2.0
+# Orbit 0.2.1
 
 自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核，也没有第三方运行时依赖。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 6。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 7。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+
+## 0.2.1 网页文件下载
+
+- 工作区生成的同源 blob 文件（最多 128 MiB）和 data 链接（最多 8 Mi 个字符）可确认后保存到 Download/Orbit。保存期间保持页面打开。网页未提供原始文件名时，根据 MIME 类型推断文件名。
+- 仅处理 blob 时使用临时 evaluateJavascript，读取当前页面的同源对象并分块传回。没有常驻 Hook、Cookie 导出或原生 JS 接口。跨来源 iframe 的 blob、已撤销链接以及被站点 CSP 阻止的读取可能失败。data 由本地代码解码。仅确认后通过 MediaStore 写入，失败时尝试清理未完成文件。
+- 本地验证可运行 node checks/blob-check.mjs，并用 javac 编译 LocalFile.java 和 checks/LocalFileCheck.java 后运行 dev.uminory.orbit.LocalFileCheck。
 
 ## 0.2.0 工作区工具
 
@@ -28,10 +34,10 @@
 - 门户无地址栏，登录辅助页显示主机名。系统状态栏、手势区域、键盘保留安全间距。返回会查找前一个工作区历史条目，根页两秒内连按两次转后台。弹窗和抽屉是否响应后退取决于站点历史。
 - 切后台不销毁页面，恢复时不主动刷新。旋转和键盘变化由 Activity 处理。系统仍能暂停脚本或回收进程，流式请求及未发送草稿不保证保留。
 - 上传直接进入系统文档选择器，支持网页要求的多选和 MIME 类型，选文件时不申请存储或麦克风权限，不录音，不压缩。只在自己主动上传时选择文件。应用按顶层页面判断，无法认证发起选择的子框架。
-- 可直接访问的 HTTPS 文件确认后由系统 DownloadManager 保存至 Download/Orbit。系统会接收完整下载链接（可能含临时令牌），不附加 WebView Cookie。需要登录的文件、POST、blob 和 data 下载不支持，外域导航可能转交浏览器。
+- 可直接访问的 HTTPS 文件确认后由系统 DownloadManager 保存至 Download/Orbit。系统会接收完整下载链接（可能含临时令牌），不附加 WebView Cookie。需要附加 Cookie 的下载以及 POST 下载仍不支持，外域导航可能转交浏览器。
 - 保持系统 WebView 更新。基于默认 UA 移除 wv 和 Version 标记，不固定设备或 Chrome 版本。Google 仍可能拒绝嵌入登录。保留网页原生账号选择与 /u/N/ 路由，不读取 Cookie 内容，不改写 Storage。
 - 为登录兼容性允许第三方 Cookie，这也适用于工作区内嵌资源。离开前台会请求刷盘，持久性由站点和 WebView 决定。退出请使用网页登出或清除应用数据。
-- Policy.java 列出允许的 HTTPS 顶层主机。外部 HTTPS 用户点击需确认，其他跳转默认拦截。导航过滤不是网络防火墙，无法阻止所有 POST、子框架和页面资源请求。证书错误使用系统默认拒绝策略。无 JS 注入、原生 JS 接口、LAN、OTA、保活服务或网页通知。
+- Policy.java 列出允许的 HTTPS 顶层主机。外部 HTTPS 用户点击需确认，其他跳转默认拦截。导航过滤不是网络防火墙，无法阻止所有 POST、子框架和页面资源请求。证书错误使用系统默认拒绝策略。无常驻脚本、原生 JS 接口、LAN、OTA、保活服务或网页通知。
 
 ## 构建
 

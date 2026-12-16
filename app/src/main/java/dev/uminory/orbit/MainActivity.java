@@ -13,6 +13,7 @@ import android.window.OnBackInvokedDispatcher;
 public final class MainActivity extends Activity {
     private WebView page;
     private Microphone microphone;
+    private PageDownload localDownload;
     private TextView origin;
     private ProgressBar progress;
     private Recovery recovery;
@@ -65,7 +66,9 @@ public final class MainActivity extends Activity {
         page.setWebViewClient(new Browser());
         page.setWebChromeClient(new Chrome());
         page.setDownloadListener((url, ua, disposition, mime, size) -> {
-            if (Policy.workspace(page.getUrl())) Downloads.offer(this, url, disposition, mime, size);
+            if (!Policy.workspace(page.getUrl())) return;
+            if (LocalFile.local(url)) saveLocal(url, disposition, mime);
+            else Downloads.offer(this, url, disposition, mime, size);
         });
 
         LinearLayout root = new LinearLayout(this);
@@ -112,6 +115,15 @@ public final class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
     }
 
+    private void saveLocal(String url, String disposition, String mime) {
+        if (localDownload != null && localDownload.active()) {
+            note("请先完成当前下载");
+            return;
+        }
+        localDownload = new PageDownload(this, page);
+        localDownload.offer(url, disposition, mime);
+    }
+
     private void finishLaunch() {
         if (launchIcon.getVisibility() != View.VISIBLE) return;
         launchIcon.setVisibility(View.GONE);
@@ -124,6 +136,10 @@ public final class MainActivity extends Activity {
             String url = r.getUrl().toString();
             if (!r.isForMainFrame()) return !"https".equalsIgnoreCase(r.getUrl().getScheme());
             if (Policy.internal(url)) return false;
+            if (r.hasGesture() && !r.isRedirect() && Policy.workspace(v.getUrl()) && LocalFile.local(url)) {
+                saveLocal(url, null, null);
+                return true;
+            }
             String host = Policy.host(url);
             if (!host.isEmpty() && r.hasGesture() && !r.isRedirect()) {
                 if (external != null && external.isShowing()) return true;
@@ -140,6 +156,7 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
+            if (localDownload != null) localDownload.abandon();
             microphone.deny();
             complete(null);
             recovery.clear();
@@ -378,6 +395,7 @@ public final class MainActivity extends Activity {
         lastBack = 0;
     }
     private void dispose() {
+        if (localDownload != null) localDownload.abandon();
         backHint.removeCallbacks(slowLoad);
         resetBack();
         hold.cancel();
