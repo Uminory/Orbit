@@ -45,7 +45,7 @@ final class Microphone {
         pending = request;
         dialog = new AlertDialog.Builder(activity)
                 .setTitle("允许网页使用麦克风？")
-                .setMessage(Policy.SITE + " 将能采集音频。仅在你主动使用网页语音时允许。")
+                .setMessage(source + " 将能采集音频。仅在你主动使用网页语音时允许。")
                 .setPositiveButton("允许本次", (d, i) -> {
                     if (pending != request) return;
                     dialog = null;

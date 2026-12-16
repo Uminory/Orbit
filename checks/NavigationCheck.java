@@ -39,6 +39,17 @@ public final class NavigationCheck {
         check(Policy.internal("https://ACCOUNTS.GOOGLE.COM.TW/CheckCookie?continue=x"));
         check(Policy.workspace(Policy.HOME + "u/1/"));
         check(!Policy.workspace(Policy.HOME + "oauth/callback"));
+        String voice = "https://antigravity.static.usercontent.goog";
+        check(Policy.microphone(Policy.HOME, voice));
+        check(Policy.microphone(Policy.HOME + "u/1/", voice + ":443/"));
+        check(!Policy.internal(voice));
+        check(!Policy.microphone(voice, voice));
+        check(!Policy.microphone("https://accounts.google.com", voice));
+        check(!Policy.microphone(Policy.HOME + "oauth/callback", voice));
+        for (String denied : new String[]{voice + ".example.org", voice + ":8443", voice + "/x",
+                "https://other.static.usercontent.goog", "https://x.antigravity.static.usercontent.goog",
+                "http://antigravity.static.usercontent.goog", "https://user@antigravity.static.usercontent.goog"})
+            check(!Policy.microphone(Policy.HOME, denied));
         check(Policy.microphone(Policy.HOME, "https://antigravity.google.com"));
         check(Policy.microphone(Policy.HOME + "u/1/", "https://antigravity.google.com:443/"));
         for (String origin : new String[]{null, "null", "file:///x", "https://accounts.google.com",

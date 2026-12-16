@@ -60,7 +60,9 @@ final class Policy {
     }
 
     static boolean microphone(String top, String origin) {
-        if (!workspace(top) || !SITE.equals(host(origin))) return false;
+        String source = host(origin);
+        if (!workspace(top)) return false;
+        if (!SITE.equals(source) && !"antigravity.static.usercontent.goog".equals(source)) return false;
         URI u = URI.create(origin);
         return (u.getRawPath().isEmpty() || "/".equals(u.getRawPath()))
                 && u.getRawQuery() == null && u.getRawFragment() == null;
