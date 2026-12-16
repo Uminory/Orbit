@@ -5,6 +5,15 @@ import java.util.Arrays;
 
 public final class LocalFileCheck {
     public static void main(String[] args) {
+        if (LocalFile.blobProblem("blob:https://antigravity.google.com/id") != null)
+            throw new AssertionError();
+        for (String prefix : new String[]{"blob:null/", "blob:nullx/", "blob:http://example.com/",
+                "blob:https://other.example/", "blob:https://antigravity.google.com:8080/"}) {
+            String problem = LocalFile.blobProblem(prefix + "SECRET?token=SECRET");
+            if (problem == null || problem.contains("SECRET") ||
+                    problem.startsWith("blob:null/") != prefix.equals("blob:null/"))
+                throw new AssertionError(prefix);
+        }
         check("data:,%E4%B8%AD+x%23#discard", "中+x#".getBytes(StandardCharsets.UTF_8));
         check("data:application/octet-stream,%00%FF%80", new byte[]{0,-1,-128});
         check("data:application/octet-stream;BASE64,%2B%2F8%3D", new byte[]{-5,-1});

@@ -13,6 +13,16 @@ final class LocalFile {
         return url != null && (url.startsWith("blob:") || url.startsWith("data:"));
     }
 
+    // Only report fixed categories. Never echo a URL, identifier, query or payload.
+    static String blobProblem(String url) {
+        if (url.startsWith("blob:null/")) return "blob:null/ · 不透明来源";
+        if (url.startsWith("blob:http://")) return "blob:http/ · 非安全来源";
+        if (!url.startsWith("blob:https://")) return "blob: · 无法识别的地址格式";
+        String host = Policy.host(url.substring(5));
+        if (host.isEmpty()) return "blob:https/ · 地址或端口不受支持";
+        return Policy.SITE.equals(host) ? null : "blob:https/ · 跨来源";
+    }
+
     static String mime(String url, String hint) {
         if (url.startsWith("data:")) {
             int end = url.indexOf(',');

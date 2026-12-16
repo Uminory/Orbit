@@ -17,7 +17,10 @@ final class WorkspaceTools {
     private Button zoomLabel;
     private boolean workspace;
 
-    WorkspaceTools(Activity activity, WebView page) {
+    private final Runnable pasteText;
+
+    WorkspaceTools(Activity activity, WebView page, Runnable pasteText) {
+        this.pasteText = pasteText;
         this.activity = activity;
         this.page = page;
         prefs = activity.getSharedPreferences("reading", Context.MODE_PRIVATE);
@@ -126,6 +129,7 @@ final class WorkspaceTools {
         box.addView(privacy);
         row(box, button("刷新", () -> confirm(false)), button("首页", () -> confirm(true)),
                 button("下载", () -> { close(); Downloads.open(activity); }));
+        box.addView(button("粘贴保存文本", () -> { close(); pasteText.run(); }));
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(box);
         sheet.setContentView(scroll);

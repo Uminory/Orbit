@@ -1,14 +1,20 @@
-# Orbit 0.2.1
+# Orbit 0.2.2
 
 自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核，也没有第三方运行时依赖。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 7。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 8。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+
+## 0.2.2 临时文件诊断与文本保存
+
+遇到下载失败时，提示会区分 blob:null/、跨来源链接、地址格式和同源读取失败。只显示固定分类，不记录文件标识、查询参数或正文。blob:null/ 说明地址使用不透明来源，单凭地址无法确定创建链接的具体框架。
+
+请优先尝试从对话卡片或文件列表下载原件。若只有可复制文本，复制后双指长按工作区，选择「粘贴保存文本」，手动粘贴并选择 .md 或 .txt。按 UTF-8 保存到公共 Download/Orbit，最多 100 万个 UTF-16 代码单元。应用不自动读取剪贴板。保存的是粘贴的文字，不能还原原始 Markdown 格式、PDF、图片或其他二进制附件。
 
 ## 0.2.1 网页文件下载
 
 - 工作区生成的同源 blob 文件（最多 128 MiB）和 data 链接（最多 8 Mi 个字符）可确认后保存到 Download/Orbit。保存期间保持页面打开。网页未提供原始文件名时，根据 MIME 类型推断文件名。
 - 仅处理 blob 时使用临时 evaluateJavascript，读取当前页面的同源对象并分块传回。没有常驻 Hook、Cookie 导出或原生 JS 接口。跨来源 iframe 的 blob、已撤销链接以及被站点 CSP 阻止的读取可能失败。data 由本地代码解码。仅确认后通过 MediaStore 写入，失败时尝试清理未完成文件。
-- 本地验证可运行 node checks/blob-check.mjs，并用 javac 编译 LocalFile.java 和 checks/LocalFileCheck.java 后运行 dev.uminory.orbit.LocalFileCheck。
+- 本地验证可运行 node checks/blob-check.mjs，并用 javac 编译 Policy.java、LocalFile.java 和 checks/LocalFileCheck.java 后运行 dev.uminory.orbit.LocalFileCheck。
 
 ## 0.2.0 工作区工具
 

@@ -7,6 +7,8 @@ import android.os.*;
 import android.provider.MediaStore;
 import android.webkit.WebView;
 import android.widget.Toast;
+import android.widget.EditText;
+import java.nio.charset.StandardCharsets;
 import java.io.*;
 import java.util.Base64;
 import java.util.UUID;
@@ -74,6 +76,14 @@ final class PageDownload {
         if ((!blob && url.length() > LocalFile.MAX_DATA) || (blob && url.length() > 2048)) {
             note("文件链接过大，无法保存"); return;
         }
+        if (blob) {
+            String problem = LocalFile.blobProblem(url);
+            if (problem != null) {
+                active = true;
+                explain(problem);
+                return;
+            }
+        }
         String mime;
         try { mime = LocalFile.mime(url, hint); }
         catch (IllegalArgumentException e) { note("文件链接格式错误"); return; }
@@ -87,13 +97,60 @@ final class PageDownload {
                 ui.removeCallbacks(timeout);
                 if (!active) return;
                 if (!"true".equals(value)) {
-                    String host = Policy.host(url.substring(5));
-                    finish("无法读取临时文件 · " + (host.isEmpty() ? "未知来源" : host));
+                    explain("false".equals(value) ? "同源 blob · 页面来源校验未通过"
+                            : "同源 blob · 页面脚本未返回有效结果");
                     return;
                 }
                 confirm(name, mime, null);
             });
         } else confirm(name, mime, url);
+    }
+
+    private void explain(String reason) {
+        dialog = new AlertDialog.Builder(activity)
+                .setTitle("无法从当前页面读取文件")
+                .setMessage(reason + "\n\n请退出预览，尝试从对话卡片或文件列表下载。"
+                        + "如果是文本，复制后可双指长按打开工具，选择「粘贴保存文本」。")
+                .setPositiveButton("知道了", (d,i) -> cancel())
+                .setOnCancelListener(d -> cancel()).show();
+    }
+
+    void pasteText() {
+        active = true;
+        EditText input = new EditText(activity);
+        input.setHint("长按粘贴已复制的文本");
+        input.setMinLines(3);
+        input.setMaxLines(8);
+        input.setSaveEnabled(false);
+        input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        AlertDialog editor = new AlertDialog.Builder(activity)
+                .setTitle("保存文本到 Download/Orbit")
+                .setMessage("仅保存下方内容，不包含原始附件或图片。")
+                .setView(input)
+                .setPositiveButton("保存 .md", null)
+                .setNeutralButton("保存 .txt", null)
+                .setNegativeButton("取消", (d,i) -> cancel())
+                .setOnCancelListener(d -> cancel()).create();
+        dialog = editor;
+        editor.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        editor.show();
+        for (int id : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL}) {
+            editor.getButton(id).setOnClickListener(v -> {
+                if (!active || !Policy.workspace(page.getUrl())) { cancel(); return; }
+                if (input.length() == 0 || input.length() > 1_000_000) {
+                    input.setError("请输入 1 至 100 万个字符"); return;
+                }
+                String text = input.getText().toString();
+                editor.dismiss();
+                dialog = null;
+                boolean md = id == AlertDialog.BUTTON_POSITIVE;
+                save("Orbit-" + System.currentTimeMillis() + (md ? ".md" : ".txt"),
+                        md ? "text/markdown" : "text/plain", null, text);
+            });
+        }
     }
 
     private void confirm(String name, String mime, String data) {
@@ -103,25 +160,29 @@ final class PageDownload {
                 .setOnCancelListener(d -> cancel())
                 .setPositiveButton("保存", (d,i) -> {
                     if (!active || !Policy.workspace(page.getUrl())) { cancel(); return; }
-                    note("正在保存，请保持页面打开");
-                    IO.execute(() -> {
-                        try {
-                            ContentValues values = new ContentValues();
-                            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-                            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-                            values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Orbit");
-                            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                            file = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                            if (file == null) throw new IOException();
-                            out = resolver.openOutputStream(file);
-                            if (out == null) throw new IOException();
-                            if (data != null) {
-                                out.write(LocalFile.decode(data));
-                                ui.post(() -> finish(null));
-                            } else ui.post(() -> poll(0));
-                        } catch (Exception e) { ui.post(() -> finish("文件数据无效或存储空间不足")); }
-                    });
+                    save(name, mime, data, null);
                 }).show();
+    }
+
+    private void save(String name, String mime, String data, String text) {
+        note("正在保存，请保持页面打开");
+        IO.execute(() -> {
+            try {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Orbit");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                file = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (file == null) throw new IOException();
+                out = resolver.openOutputStream(file);
+                if (out == null) throw new IOException();
+                if (data != null || text != null) {
+                    out.write(text == null ? LocalFile.decode(data) : text.getBytes(StandardCharsets.UTF_8));
+                    ui.post(() -> finish(null));
+                } else ui.post(() -> poll(0));
+            } catch (Exception e) { ui.post(() -> finish("文件数据无效或存储空间不足")); }
+        });
     }
 
     private void poll(int waits) {
@@ -135,7 +196,7 @@ final class PageDownload {
             if (!active) return;
             if ("\"wait\"".equals(raw)) { ui.postDelayed(() -> poll(waits+1), 40); return; }
             if (raw == null || !raw.startsWith("\"") || raw.length() > 262146 || "\"error\"".equals(raw)) {
-                finish("临时文件已失效或页面不允许读取，请重新下载"); return;
+                finish(expected < 0 ? "同源 blob 读取失败 · 链接可能已失效或被页面限制" : "同源 blob 分块读取中断"); return;
             }
             String value = raw.substring(1, raw.length()-1);
             if (expected < 0) {

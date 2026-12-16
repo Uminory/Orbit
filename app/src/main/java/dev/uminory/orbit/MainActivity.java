@@ -47,7 +47,9 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         page = new WebView(this);
         microphone = new Microphone(this, page);
-        tools = new WorkspaceTools(this, page);
+        tools = new WorkspaceTools(this, page, () -> {
+            if (beginLocalDownload()) localDownload.pasteText();
+        });
         tools.workspace(false);
         hold = new TwoFingerHold(page, tools::show);
         WebSettings s = page.getSettings();
@@ -115,13 +117,17 @@ public final class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
     }
 
-    private void saveLocal(String url, String disposition, String mime) {
+    private boolean beginLocalDownload() {
         if (localDownload != null && localDownload.active()) {
             note("请先完成当前下载");
-            return;
+            return false;
         }
         localDownload = new PageDownload(this, page);
-        localDownload.offer(url, disposition, mime);
+        return true;
+    }
+
+    private void saveLocal(String url, String disposition, String mime) {
+        if (beginLocalDownload()) localDownload.offer(url, disposition, mime);
     }
 
     private void finishLaunch() {
