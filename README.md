@@ -1,8 +1,18 @@
-# Orbit 0.1.3
+# Orbit 0.2.0
 
 自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核，也没有第三方运行时依赖。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 5。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 6。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+
+## 0.2.0 工作区工具
+
+两指同时按住网页约 0.6 秒，打开底部面板。滚动、捏合或提前松开会取消手势。单手操作时，在工作区没有可返回的历史记录且键盘已收起时，按一次系统返回，再点底部提示。外接键盘可用 Ctrl + 逗号。
+
+- **阅读字号** 每次调整 10%，范围 70% 至 160%。点中间百分比恢复 100%。偏好保存在应用内，登录页使用 100%。网页自己设置的固定尺寸区域可能不会跟随变化。
+- **保持亮屏** 默认关闭。本次阅读开启后，在 Activity 停止或进入登录页面时自动关闭。不会申请唤醒锁或保持后台连接。
+- **防止截屏与录屏** 默认关闭。开启后持久化偏好，使用 Android FLAG_SECURE 保护主窗口。截图、录屏和投屏可能显示黑屏，具体取决于系统。系统文件选择器、外部浏览器和下载文件不受此设置保护。
+- **刷新与首页** 需要确认。下载按钮打开系统下载列表。下载确认框会显示来源、文件名和已知大小。系统不认识网页要求的某种文件扩展名时，文件选择器显示全部文件，网站仍可拒绝不支持的类型。
+- **连接恢复** 首屏加载持续约 12 秒时提供手动重试。主文档网络错误、408、429 和部分服务器错误显示恢复页。仅工作区 GET 请求可重试原网址，登录及 POST 请求回首页重新开始。不会自动重发消息，不能恢复已经中断的流式输出或被系统回收的草稿。
 
 ## 网页麦克风
 
@@ -25,7 +35,7 @@
 
 ## 构建
 
-安装 JDK 21、Android SDK Platform 37.2 和 Build Tools 36.0.0。配置 ANDROID_HOME 或使用 Android Studio 打开工程。Windows 将 ./gradlew 替换为 gradlew.bat。
+安装 JDK 21、Android SDK Platform 36 和 Build Tools 36.0.0。配置 ANDROID_HOME 或使用 Android Studio 打开工程。Windows 将 ./gradlew 替换为 gradlew.bat。
 
     ./gradlew :app:assembleRelease
 

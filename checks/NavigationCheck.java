@@ -39,6 +39,12 @@ public final class NavigationCheck {
         check(Policy.internal("https://ACCOUNTS.GOOGLE.COM.TW/CheckCookie?continue=x"));
         check(Policy.workspace(Policy.HOME + "u/1/"));
         check(!Policy.workspace(Policy.HOME + "oauth/callback"));
+        check(Policy.retryable("GET", Policy.HOME + "u/1/tasks/123"));
+        check(!Policy.retryable("POST", Policy.HOME + "u/1/tasks/123"));
+        check(!Policy.retryable("GET", Policy.HOME + "oauth/callback"));
+        check(!Policy.retryable("GET", "https://accounts.google.com.tw/check"));
+        check(!Policy.retryable("GET", "https://example.com"));
+        check(!Policy.retryable("GET", null));
         String voice = "https://antigravity.static.usercontent.goog";
         check(Policy.microphone(Policy.HOME, voice));
         check(Policy.microphone(Policy.HOME + "u/1/", voice + ":443/"));

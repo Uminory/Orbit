@@ -59,6 +59,10 @@ final class Policy {
                 && !path.startsWith("/continue");
     }
 
+    static boolean retryable(String method, String url) {
+        return "GET".equals(method) && workspace(url);
+    }
+
     static boolean microphone(String top, String origin) {
         String source = host(origin);
         if (!workspace(top)) return false;

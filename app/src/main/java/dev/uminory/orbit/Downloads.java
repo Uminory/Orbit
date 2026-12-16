@@ -8,7 +8,15 @@ import android.widget.Toast;
 
 // The system downloader never receives the WebView cookie jar or referrer.
 final class Downloads {
-    static void offer(Activity activity, String url, String disposition, String mime) {
+    static void open(Activity activity) {
+        try {
+            activity.startActivity(new android.content.Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
+        } catch (RuntimeException e) {
+            Toast.makeText(activity, "请在文件管理器中打开 Download/Orbit", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    static void offer(Activity activity, String url, String disposition, String mime, long size) {
         String host = Policy.host(url);
         if (host.isEmpty()) {
             Toast.makeText(activity, "仅支持 HTTPS 文件链接", Toast.LENGTH_SHORT).show();
@@ -19,8 +27,9 @@ final class Downloads {
         if (name.startsWith(".") || name.isEmpty() || name.length() > 75)
             name = "Orbit-" + System.currentTimeMillis();
         final String file = name;
+        String length = size > 0 ? " · " + android.text.format.Formatter.formatFileSize(activity, size) : "";
         new AlertDialog.Builder(activity).setTitle("保存到下载目录？")
-                .setMessage(host + "\n" + file + "\n\n系统下载器不会携带登录 Cookie。")
+                .setMessage(host + "\n" + file + length + "\n\n系统下载器不会携带登录 Cookie。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("下载", (dialog, which) -> {
                     try {
@@ -30,6 +39,7 @@ final class Downloads {
                                         "Orbit/" + System.currentTimeMillis() + "-" + file)
                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                         activity.getSystemService(DownloadManager.class).enqueue(request);
+                        Toast.makeText(activity, "已加入下载队列 · Download/Orbit", Toast.LENGTH_SHORT).show();
                     } catch (RuntimeException e) {
                         Toast.makeText(activity, "无法启动系统下载", Toast.LENGTH_SHORT).show();
                     }

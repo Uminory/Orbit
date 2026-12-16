@@ -15,13 +15,30 @@ public final class MainActivity extends Activity {
     private Microphone microphone;
     private TextView origin;
     private ProgressBar progress;
-    private Button retry;
+    private Recovery recovery;
+    private WorkspaceTools tools;
+    private TwoFingerHold hold;
+    private Button backHint;
+    private boolean multiple;
+    private final Runnable hideHint = () -> backHint.setVisibility(View.GONE);
     private ImageView launchIcon;
     private ValueCallback<Uri[]> selection;
     private int pickerId = 100;
     private boolean signedInRoute;
     private long lastBack;
     private AlertDialog external;
+    private final Runnable slowLoad = () -> {
+        if (page != null && launchIcon.isShown()) {
+            backHint.setText("连接时间较长 · 点此返回首页重试");
+            backHint.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("停止加载并返回首页？")
+                    .setNegativeButton("继续等待", null)
+                    .setPositiveButton("重试", (d, i) -> {
+                        if (page != null && launchIcon.isShown()) page.loadUrl(Policy.HOME);
+                    }).show());
+            backHint.setVisibility(View.VISIBLE);
+        }
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -29,6 +46,9 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         page = new WebView(this);
         microphone = new Microphone(this, page);
+        tools = new WorkspaceTools(this, page);
+        tools.workspace(false);
+        hold = new TwoFingerHold(page, tools::show);
         WebSettings s = page.getSettings();
         // Chromium handles Vary, freshness and revalidation, including versioned gstatic URLs.
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -45,7 +65,7 @@ public final class MainActivity extends Activity {
         page.setWebViewClient(new Browser());
         page.setWebChromeClient(new Chrome());
         page.setDownloadListener((url, ua, disposition, mime, size) -> {
-            if (Policy.workspace(page.getUrl())) Downloads.offer(this, url, disposition, mime);
+            if (Policy.workspace(page.getUrl())) Downloads.offer(this, url, disposition, mime, size);
         });
 
         LinearLayout root = new LinearLayout(this);
@@ -67,11 +87,13 @@ public final class MainActivity extends Activity {
         frame.addView(launchIcon);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         frame.addView(progress, -1, Math.round(4 * getResources().getDisplayMetrics().density));
-        retry = new Button(this);
-        retry.setText("页面加载失败 · 返回首页重试");
-        retry.setVisibility(View.GONE);
-        retry.setOnClickListener(v -> page.loadUrl(Policy.HOME));
-        frame.addView(retry, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        recovery = new Recovery(page);
+        frame.addView(recovery);
+        backHint = new Button(this);
+        backHint.setVisibility(View.GONE);
+        var hintParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        hintParams.bottomMargin = Math.round(16 * getResources().getDisplayMetrics().density);
+        frame.addView(backHint, hintParams);
         // All callback targets exist before navigation; overlap loading with window setup.
         page.loadUrl(Policy.HOME);
         root.addView(frame, -1, -1);
@@ -87,7 +109,14 @@ public final class MainActivity extends Activity {
         }
         if (Build.VERSION.SDK_INT >= 33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+    }
+
+    private void finishLaunch() {
+        if (launchIcon.getVisibility() != View.VISIBLE) return;
+        launchIcon.setVisibility(View.GONE);
+        backHint.removeCallbacks(slowLoad);
+        resetBack();
     }
 
     private final class Browser extends WebViewClient {
@@ -113,7 +142,15 @@ public final class MainActivity extends Activity {
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
             microphone.deny();
             complete(null);
-            retry.setVisibility(View.GONE);
+            recovery.clear();
+            if (launchIcon.getVisibility() == View.VISIBLE) {
+                backHint.removeCallbacks(slowLoad);
+                backHint.postDelayed(slowLoad, 12000);
+            }
+            resetBack();
+            hold.cancel();
+            tools.close();
+            tools.workspace(Policy.workspace(url));
             // POST navigations may skip shouldOverrideUrlLoading. This is a display guard.
             if (!Policy.internal(url)) {
                 v.stopLoading();
@@ -128,18 +165,28 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void onPageCommitVisible(WebView v, String url) {
-            launchIcon.setVisibility(View.GONE);
+            finishLaunch();
         }
 
         @Override public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
             if (request.isForMainFrame()) {
-                launchIcon.setVisibility(View.GONE);
-                retry.setVisibility(View.VISIBLE);
+                finishLaunch();
+                recovery.fail(request, error.getErrorCode());
+            }
+        }
+
+        @Override public void onReceivedHttpError(WebView v, WebResourceRequest request,
+                                                   WebResourceResponse response) {
+            int status = response.getStatusCode();
+            if (request.isForMainFrame() && Policy.workspace(request.getUrl().toString())
+                    && (status == 408 || status == 429 || status >= 500)) {
+                finishLaunch();
+                recovery.fail(request, status);
             }
         }
 
         @Override public void onPageFinished(WebView v, String url) {
-            launchIcon.setVisibility(View.GONE);
+            finishLaunch();
             if (signedInRoute && Policy.workspace(url) && url.equals(v.getUrl())) {
                 signedInRoute = false;
                 v.clearHistory();
@@ -177,19 +224,24 @@ public final class MainActivity extends Activity {
                 complete(null);
                 return true;
             }
+            multiple = mode == FileChooserParams.MODE_OPEN_MULTIPLE;
             Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, mode == FileChooserParams.MODE_OPEN_MULTIPLE);
-            java.util.ArrayList<String> types = new java.util.ArrayList<>();
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+            java.util.LinkedHashSet<String> types = new java.util.LinkedHashSet<>();
+            boolean unknown = false;
             for (String group : params.getAcceptTypes()) {
                 for (String type : group.split(",")) {
                     type = type.trim();
                     if (type.startsWith(".")) type = MimeTypeMap.getSingleton()
                             .getMimeTypeFromExtension(type.substring(1).toLowerCase(java.util.Locale.ROOT));
-                    if (type != null && type.contains("/")) types.add(type);
+                    if (type == null) unknown = true;
+                    else if (type.contains("/")) types.add(type);
                 }
             }
-            if (types.size() == 1) open.setType(types.get(0));
+            // Don't hide source files whose extensions Android cannot map to MIME types.
+            if (unknown || types.contains("*/*")) types.clear();
+            if (types.size() == 1) open.setType(types.iterator().next());
             else if (!types.isEmpty()) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
             try { startActivityForResult(open, ++pickerId); }
             catch (ActivityNotFoundException e) { complete(null); note("未找到系统文件选择器"); }
@@ -210,13 +262,20 @@ public final class MainActivity extends Activity {
             return;
         }
         ClipData clip = data.getClipData();
-        Uri[] files = new Uri[clip == null ? 1 : clip.getItemCount()];
+        int count = clip == null ? 1 : clip.getItemCount();
+        if (count == 0 || (!multiple && count > 1)) {
+            complete(null);
+            note("请选择单个文件");
+            return;
+        }
+        Uri[] files = new Uri[count];
         for (int i = 0; i < files.length; i++) {
             Uri u = clip == null ? data.getData() : clip.getItemAt(i).getUri();
             if (u == null || !"content".equals(u.getScheme()) ||
                     checkUriPermission(u, android.os.Process.myPid(), android.os.Process.myUid(),
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 complete(null);
+                note("无法读取所选文件，请重新选择");
                 return;
             }
             files[i] = u;
@@ -224,22 +283,65 @@ public final class MainActivity extends Activity {
         complete(files);
     }
 
-    @Override public void onBackPressed() {
+    private void resetBack() {
+        lastBack = 0;
+        backHint.removeCallbacks(hideHint);
+        backHint.setVisibility(View.GONE);
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (hold != null && page != null && !recovery.isShown() && !launchIcon.isShown())
+            hold.observe(event);
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.isCtrlPressed()
+                && event.getKeyCode() == KeyEvent.KEYCODE_COMMA) {
+            tools.show();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    // Android 13+ uses the platform dispatcher registered in onCreate above.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() { navigateBack(); }
+
+    private void navigateBack() {
         if (page == null) return;
+        if (Build.VERSION.SDK_INT >= 30 && page.getRootWindowInsets() != null
+                && page.getRootWindowInsets().isVisible(WindowInsets.Type.ime())) {
+            page.getWindowInsetsController().hide(WindowInsets.Type.ime());
+            return;
+        }
         var history = page.copyBackForwardList();
         for (int i = history.getCurrentIndex()-1; i >= 0; i--) {
-            if (Policy.workspace(history.getItemAtIndex(i).getUrl())) {
+            String previous = history.getItemAtIndex(i).getUrl();
+            if (Policy.workspace(previous)) {
                 page.goBackOrForward(i-history.getCurrentIndex());
                 return;
             }
         }
-        if (!Policy.workspace(page.getUrl()) && retry.getVisibility() != View.VISIBLE) {
+        if (!Policy.workspace(page.getUrl()) && recovery.getVisibility() != View.VISIBLE) {
             page.loadUrl(Policy.HOME);
             return;
         }
         long now = SystemClock.elapsedRealtime();
         if (lastBack != 0 && now-lastBack < 2000) moveTaskToBack(true);
-        else { lastBack = now; note("再按一次返回，转到后台"); }
+        else {
+            lastBack = now;
+            if (Policy.workspace(page.getUrl()) && !recovery.isShown()) {
+                backHint.setText("再按返回转到后台    ·    点此打开工具");
+                backHint.setOnClickListener(v -> {
+                    resetBack();
+                    tools.show();
+                });
+                backHint.setVisibility(View.VISIBLE);
+                backHint.removeCallbacks(hideHint);
+                backHint.postDelayed(hideHint, 2000);
+            } else note("再按一次返回，转到后台");
+        }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
@@ -249,22 +351,37 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         // The Android permission sheet can pause this Activity without hiding the page.
+        backHint.removeCallbacks(slowLoad);
+        resetBack();
+        hold.cancel();
         microphone.pause();
         super.onPause();
     }
     @Override protected void onStop() {
         microphone.deny();
-        if (page != null) page.onPause();
+        tools.close();
+        if (page != null) {
+            page.setKeepScreenOn(false);
+            page.onPause();
+        }
         super.onStop();
         new Thread(() -> CookieManager.getInstance().flush()).start();
     }
     @Override protected void onResume() {
         super.onResume();
         if (page != null) page.onResume();
+        if (launchIcon.getVisibility() == View.VISIBLE) {
+            backHint.removeCallbacks(slowLoad);
+            backHint.postDelayed(slowLoad, 12000);
+        }
         microphone.resume();
         lastBack = 0;
     }
     private void dispose() {
+        backHint.removeCallbacks(slowLoad);
+        resetBack();
+        hold.cancel();
+        tools.close();
         microphone.deny();
         complete(null);
         if (page != null) {
