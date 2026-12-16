@@ -59,6 +59,13 @@ final class Policy {
                 && !path.startsWith("/continue");
     }
 
+    static boolean microphone(String top, String origin) {
+        if (!workspace(top) || !SITE.equals(host(origin))) return false;
+        URI u = URI.create(origin);
+        return (u.getRawPath().isEmpty() || "/".equals(u.getRawPath()))
+                && u.getRawQuery() == null && u.getRawFragment() == null;
+    }
+
     static String browserUA(String ua) {
         return ua.replace("; wv)", ")").replaceAll(" Version/[0-9.]+(?= |$)", "");
     }

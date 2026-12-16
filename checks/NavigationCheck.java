@@ -13,6 +13,7 @@ public final class NavigationCheck {
                 String account = "https://accounts" + domain;
                 check(Policy.internal(account + "/CheckCookie"));
                 check(!Policy.workspace(account));
+                check(!Policy.microphone(Policy.HOME, account));
                 check(!Policy.internal(account + ".example.org/"));
                 check(!Policy.internal("https://other.accounts" + domain));
             }
@@ -38,6 +39,17 @@ public final class NavigationCheck {
         check(Policy.internal("https://ACCOUNTS.GOOGLE.COM.TW/CheckCookie?continue=x"));
         check(Policy.workspace(Policy.HOME + "u/1/"));
         check(!Policy.workspace(Policy.HOME + "oauth/callback"));
+        check(Policy.microphone(Policy.HOME, "https://antigravity.google.com"));
+        check(Policy.microphone(Policy.HOME + "u/1/", "https://antigravity.google.com:443/"));
+        for (String origin : new String[]{null, "null", "file:///x", "https://accounts.google.com",
+                "https://accounts.google.com.tw", "http://antigravity.google.com",
+                "https://antigravity.google.com.example.org", "https://voice.antigravity.google.com",
+                "https://example.org@antigravity.google.com", "https://antigravity.google.com:8443",
+                Policy.HOME + "path", Policy.HOME + "?x", Policy.HOME + "#x"})
+            check(!Policy.microphone(Policy.HOME, origin));
+        check(!Policy.microphone("https://accounts.google.com/", Policy.HOME));
+        check(!Policy.microphone(Policy.HOME + "oauth/callback", Policy.HOME));
+        check(!Policy.microphone(null, Policy.HOME));
         check(Policy.browserUA("Android 14; Pixel; wv) Version/4.0 Chrome/140.1 Mobile")
                 .equals("Android 14; Pixel) Chrome/140.1 Mobile"));
         check(Policy.browserUA("Unchanged").equals("Unchanged"));

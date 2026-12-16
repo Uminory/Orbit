@@ -12,6 +12,7 @@ import android.window.OnBackInvokedDispatcher;
 
 public final class MainActivity extends Activity {
     private WebView page;
+    private Microphone microphone;
     private TextView origin;
     private ProgressBar progress;
     private Button retry;
@@ -27,6 +28,7 @@ public final class MainActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         WebView.setWebContentsDebuggingEnabled(false);
         page = new WebView(this);
+        microphone = new Microphone(this, page);
         WebSettings s = page.getSettings();
         // Chromium handles Vary, freshness and revalidation, including versioned gstatic URLs.
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -36,6 +38,7 @@ public final class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSafeBrowsingEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(true);
         s.setUserAgentString(Policy.browserUA(s.getUserAgentString()));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, true);
@@ -108,6 +111,7 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
+            microphone.deny();
             complete(null);
             retry.setVisibility(View.GONE);
             // POST navigations may skip shouldOverrideUrlLoading. This is a display guard.
@@ -150,6 +154,14 @@ public final class MainActivity extends Activity {
     }
 
     private final class Chrome extends WebChromeClient {
+        @Override public void onPermissionRequest(PermissionRequest request) {
+            microphone.request(request);
+        }
+
+        @Override public void onPermissionRequestCanceled(PermissionRequest request) {
+            microphone.canceled(request);
+        }
+
         @Override public void onProgressChanged(WebView v, int percent) {
             progress.setProgress(percent);
             progress.setVisibility(percent == 100 ? View.GONE : View.VISIBLE);
@@ -230,20 +242,30 @@ public final class MainActivity extends Activity {
         else { lastBack = now; note("再按一次返回，转到后台"); }
     }
 
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code == Microphone.REQUEST) microphone.result(names, results);
+        else super.onRequestPermissionsResult(code, names, results);
+    }
+
     @Override protected void onPause() {
-        if (page != null) page.onPause();
+        // The Android permission sheet can pause this Activity without hiding the page.
+        microphone.pause();
         super.onPause();
     }
     @Override protected void onStop() {
+        microphone.deny();
+        if (page != null) page.onPause();
         super.onStop();
         new Thread(() -> CookieManager.getInstance().flush()).start();
     }
     @Override protected void onResume() {
         super.onResume();
         if (page != null) page.onResume();
+        microphone.resume();
         lastBack = 0;
     }
     private void dispose() {
+        microphone.deny();
         complete(null);
         if (page != null) {
             ((ViewGroup) page.getParent()).removeView(page);
