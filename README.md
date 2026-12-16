@@ -1,8 +1,8 @@
-# Orbit 0.1.2
+# Orbit 0.1.3
 
 自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核，也没有第三方运行时依赖。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 4。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 5。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
 
 ## 网页麦克风
 
@@ -10,7 +10,7 @@
 
 - 每当 WebView 发出新的采集请求，Orbit 都要求用户确认。回调不提供手势标记。同一个网页可能复用已打开的音轨或已有授权，确认不代表限时授权。用网页按钮停止，检查系统麦克风指示灯；需要撤销时在系统设置中关闭 Orbit 的麦克风权限。
 - 顶层必须是 HTTPS antigravity.google.com 工作区。仅接受工作区同源请求或来自 https://antigravity.static.usercontent.goog 的语音请求。确认框显示实际请求主机。后者只加入麦克风规则，不能作为应用内顶层页面。即使同时申请视频也只授予音频。登录域和其他子域不继承权限。若出现“已拦截媒体请求”，请记录提示中的主机名，无需发送账号、网址参数或 Cookie。
-- 网页负责处理及传输音频，Orbit 不保存录音。未申请摄像头、蓝牙或 MODIFY_AUDIO_SETTINGS，不主动切换扬声器、音频模式或回声消除。播放仍要求用户手势。实时通话路由、自动播报和 Web Speech API 支持取决于 Android、WebView 及网站。
+- 网页负责处理及传输音频，Orbit 不保存录音。0.1.3 增加 MODIFY_AUDIO_SETTINGS 普通权限，允许 WebView 在创建录音流时选择通信设备，无额外系统弹窗。此权限允许更改系统音频设置，Orbit 自身不主动切换扬声器或设置音量，未申请摄像头或蓝牙权限。播放仍要求用户手势。实时通话路由、自动播报和 Web Speech API 支持取决于 Android、WebView 及网站。
 - 真机检查建议覆盖首次允许、系统拒绝、取消、切后台、重试和停止后麦克风指示灯。若完全没有来源确认，请检查系统 WebView 版本、系统麦克风开关及页面是否实际发起采集请求。
 
 ## 使用与边界
