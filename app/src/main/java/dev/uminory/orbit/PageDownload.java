@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
 import android.webkit.WebView;
+import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 import android.widget.EditText;
 import java.nio.charset.StandardCharsets;
@@ -91,7 +92,6 @@ final class PageDownload {
         String mime;
         try { mime = LocalFile.mime(url, hint); }
         catch (IllegalArgumentException e) { note("文件链接格式错误"); return; }
-        String name = Downloads.name("https://antigravity.google.com/download", disposition, mime);
         active = true;
         if (opaque) {
             // Anchor notifications and DownloadListener use different WebView queues.
@@ -99,8 +99,17 @@ final class PageDownload {
                 if (!active) return;
                 if (!Policy.workspace(page.getUrl())) { cancel(); return; }
                 String problem = preview.prepare(url);
-                if (problem == null) confirm(name, mime, null);
-                else explain(problem);
+                if (problem != null) { explain(problem); return; }
+                ui.postDelayed(timeout, 15000);
+                preview.metadata(raw -> {
+                    ui.removeCallbacks(timeout);
+                    if (!active) return;
+                    JSONObject info = new JSONObject();
+                    try {
+                        if (raw != null && raw.length() < 4096) info = new JSONObject(raw);
+                    } catch (org.json.JSONException ignored) {}
+                    confirm(disposition, mime, null, info);
+                });
             }, 80);
         } else if (blob) {
             pinned = true;
@@ -114,9 +123,9 @@ final class PageDownload {
                             : "同源 blob · 页面脚本未返回有效结果");
                     return;
                 }
-                confirm(name, mime, null);
+                confirm(disposition, mime, null, new JSONObject());
             });
-        } else confirm(name, mime, url);
+        } else confirm(disposition, mime, url, new JSONObject());
     }
 
     private void explain(String reason) {
@@ -166,15 +175,54 @@ final class PageDownload {
         }
     }
 
-    private void confirm(String name, String mime, String data) {
-        dialog = new AlertDialog.Builder(activity).setTitle("保存网页生成的文件？")
-                .setMessage(name + "\n" + mime + "\nDownload/Orbit")
+    private void confirm(String header, String hint, String data, JSONObject info) {
+        String blobType = LocalFile.mime("", info.optString("type"));
+        String mime = blobType.equals("application/octet-stream") ? hint : blobType;
+        var types = MimeTypeMap.getSingleton();
+        String suffix = switch (mime) {
+            case "text/markdown", "text/x-markdown" -> "md";
+            case "text/plain" -> "txt";
+            default -> types.getExtensionFromMimeType(mime);
+        };
+        String guess = info.optString("suggested");
+        boolean inferred = (guess.equals("md") || guess.equals("txt"))
+                && (mime.equals("application/octet-stream") || mime.equals("text/plain"))
+                && (FileNames.extension(FileNames.disposition(header)).isEmpty()
+                    || FileNames.disposition(header).equalsIgnoreCase("download.bin"));
+        String name = FileNames.suggest(info.optString("name"), header, inferred ? guess : suffix);
+        EditText input = new EditText(activity);
+        input.setSingleLine();
+        input.setSaveEnabled(false);
+        input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setText(name);
+        input.setSelectAllOnFocus(true);
+        AlertDialog editor = new AlertDialog.Builder(activity).setTitle("保存到 Download/Orbit")
+                .setMessage((inferred ? "根据内容建议后缀，请核对" : "可修改文件名和后缀") + "\n" + mime)
+                .setView(input)
                 .setNegativeButton("取消", (d,i) -> cancel())
                 .setOnCancelListener(d -> cancel())
-                .setPositiveButton("保存", (d,i) -> {
-                    if (!active || !Policy.workspace(page.getUrl())) { cancel(); return; }
-                    save(name, mime, data, null);
-                }).show();
+                .setPositiveButton("保存", null).create();
+        dialog = editor;
+        editor.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        editor.show();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!active || !Policy.workspace(page.getUrl())) { cancel(); return; }
+            String chosen = input.getText().toString();
+            if (chosen.isEmpty() || !chosen.equals(FileNames.clean(chosen))) {
+                input.setError("请缩短文件名并移除路径或特殊字符");
+                return;
+            }
+            String type = switch (FileNames.extension(chosen)) {
+                case "md", "markdown" -> "text/markdown";
+                case "txt" -> "text/plain";
+                default -> types.getMimeTypeFromExtension(FileNames.extension(chosen));
+            };
+            editor.dismiss();
+            dialog = null;
+            save(chosen, type == null ? "application/octet-stream" : type, data, null);
+        });
     }
 
     private void save(String name, String mime, String data, String text) {

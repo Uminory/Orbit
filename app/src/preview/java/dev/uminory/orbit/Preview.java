@@ -36,15 +36,35 @@ final class Preview {
             const a=e.composedPath().find(n => n instanceof HTMLAnchorElement && n.hasAttribute('download'));
             if (!a || !/^blob:null[/][0-9a-fA-F-]{36}$/.test(a.href)) return;
             if (pinned && !e.isTrusted) return;
-            const item=pinned={url:a.href,file:openBlob(a.href)};
+            const item=pinned={url:a.href,name:a.download.slice(0,512),file:openBlob(a.href)};
             port.postMessage(a.href);
             setTimeout(() => { if (pinned === item) pinned=null; },5000);
           }, true);
           port.onmessage = async ({data}) => {
             if (data === 'drop') { job = null; return; }
             if (data.startsWith('blob:null/')) {
-              job={offset:0,file:pinned?.url === data ? pinned.file : openBlob(data)};
+              const match=pinned?.url === data ? pinned : null;
+              job={offset:0,name:match?.name || '',file:match ? match.file : openBlob(data)};
               pinned=null;
+              return;
+            }
+            if (job && data.startsWith('meta:')) {
+              const current=job, file=await current.file;
+              if (current !== job) return;
+              const type=(file?.type || '').split(';')[0].slice(0,128);
+              let suggested='';
+              // Only suggest a text extension for a small, complete UTF-8 file.
+              if (file?.size && file.size<=65536 &&
+                  (!current.name.includes('.') || /^download[.]bin$/i.test(current.name)) &&
+                  (!type || type==='application/octet-stream' || type==='text/plain')) {
+                try {
+                  const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+                  if (!/[\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]/.test(text) && !text.startsWith('%PDF-'))
+                    suggested=/^#{1,6} +\\S/m.test(text) ? 'md' : 'txt';
+                } catch (_) {}
+              }
+              if (current === job) port.postMessage(data.slice(5)+':'+
+                JSON.stringify({name:current.name,type,suggested}));
               return;
             }
             if (!job || !data.startsWith('read:')) return;
@@ -153,9 +173,12 @@ final class Preview {
         return null;
     }
 
-    void read(ValueCallback<String> result) {
+    void metadata(ValueCallback<String> result) { request("meta:", result); }
+    void read(ValueCallback<String> result) { request("read:", result); }
+
+    private void request(String command, ValueCallback<String> result) {
         waiting = result;
-        try { owner.postMessage("read:" + (++sequence)); }
+        try { owner.postMessage(command + (++sequence)); }
         catch (RuntimeException e) { waiting = null; result.onReceiveValue(null); }
     }
 

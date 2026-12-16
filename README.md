@@ -1,8 +1,15 @@
-# Orbit 0.2.4
+# Orbit 0.2.5
 
 自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核。默认基础版没有第三方运行时依赖。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 10。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 11。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+
+## 0.2.5 下载命名
+
+- 下载 blob 和 data 文件时可以在确认框修改完整文件名。保存时按最终扩展名选择 MediaStore 类型，不转换文件内容。文件名中的路径分隔符和控制字符会被替换。系统可能对重名文件自动编号。
+- 实验版在匹配的预览下载链接上保留 download 属性，优先采用它提供的文件名，其次读取 WebView 的 Content-Disposition。网页通过未挂载的链接触发下载时可能取不到原名，此时使用 Orbit 加时间戳。
+- 无可用扩展名时参考 Blob 类型和系统 MIME 映射。对类型缺失、通用二进制或纯文本的小文件（最多 64 KiB），隔离脚本可在本地检查完整 UTF-8 文本并建议 .md（含井号标题）或 .txt。此建议可能出错，保存前可修改。确认前传回名称、类型和建议后缀，不传文件正文。无法识别时保留 .bin。
+- 测试命令见下方。另可单独编译 FileNames.java 和 checks/FileNamesCheck.java，运行 dev.uminory.orbit.FileNamesCheck。
 
 ## 0.2.4 不透明来源下载实验
 
