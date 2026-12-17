@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
     private ImageView launchIcon;
     private ValueCallback<Uri[]> selection;
     private int pickerId = 100;
+    private int saveId = 30000;
     private boolean signedInRoute;
     private long lastBack;
     private AlertDialog external;
@@ -124,7 +125,7 @@ public final class MainActivity extends Activity {
             note("请先完成当前下载");
             return false;
         }
-        localDownload = new PageDownload(this, page, preview);
+        localDownload = new PageDownload(this, page, preview, ++saveId);
         return true;
     }
 
@@ -282,6 +283,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int id, int result, Intent data) {
+        if (localDownload != null && localDownload.destination(id, result, data)) return;
         if (id != pickerId || selection == null) return;
         if (result != RESULT_OK || data == null || !Policy.workspace(page.getUrl())) {
             complete(null);

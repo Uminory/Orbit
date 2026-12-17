@@ -31,7 +31,11 @@ with sync_playwright() as p:
     def send(message):
         evaluate('OrbitFilePort.onmessage({data:' + json.dumps(message) + '})')
 
-    evaluate('self.OrbitFilePort={postMessage(x){self.packet=x}};' + script)
+    mock = '''self.OrbitFilePort={postMessage(x){
+        if (x instanceof ArrayBuffer && self.failBinary) throw Error('unsupported');
+        self.packet=x;
+    }};'''
+    evaluate(mock + script)
     assert frame.evaluate('typeof self.OrbitFilePort') == 'undefined'
     assert evaluate('self.packet') == 'ready'
     evaluate('self.packet=null')
@@ -66,15 +70,21 @@ with sync_playwright() as p:
         send('meta:7')
         info = json.loads(evaluate('self.packet')[2:])
         assert info['name'] == ('' if mode == 'direct' else 'example.bin')
-        assert not info['suggested']
+        assert not info['suggested'] and info['size'] == 800001
         send('read:0')
         assert evaluate('self.packet') == '0:size:800001'
         out = bytearray()
         for i in range(1, 6):
-            send(f'read:{i}')
-            prefix, data = evaluate('self.packet').split(':', 1)
-            assert prefix == str(i)
-            out.extend(base64.b64decode(data, validate=True))
+            evaluate('self.failBinary=' + json.dumps(mode == 'revoke'))
+            send(('read:' if mode == 'direct' else 'buff:') + str(i))
+            if mode == 'toolbar':
+                assert evaluate('new DataView(packet).getInt32(0)') == i
+                assert evaluate('new Uint8Array(packet,4).every(x=>x===253)')
+                out.extend(bytes([253]) * evaluate('packet.byteLength-4'))
+            else:
+                prefix, data = evaluate('self.packet').split(':', 1)
+                assert prefix == str(i)
+                out.extend(base64.b64decode(data, validate=True))
         assert out == bytes([253]) * 800001
         send('drop')
         evaluate('self.packet=null')
@@ -87,6 +97,8 @@ with sync_playwright() as p:
         ('', '', '普通文本', 'txt'),
         ('', '', 'a\x00b', ''),
         ('', 'application/pdf', '%PDF-1.7', ''),
+        ('', '', '%PDF-1.7', 'pdf'),
+        ('', '', 'PK\x03\x04', 'zip'),
     ]:
         url = frame.evaluate("""([name, type, text]) => {
             const a = document.querySelector('a');
@@ -99,11 +111,43 @@ with sync_playwright() as p:
         send(url)
         send('meta:9')
         info = json.loads(evaluate('self.packet')[2:])
-        assert info == dict(name=name, type=mime, suggested=guess), info
+        assert info == dict(name=name, type=mime, suggested=guess, size=len(text.encode())), info
         send('read:10')
         assert evaluate('self.packet') == f'10:size:{len(text.encode())}'
         send('read:11')
         assert base64.b64decode(evaluate('self.packet')[3:]) == text.encode()
         send('drop')
+    for signature, guess in [([137,80,78,71,13,10,26,10], 'png'), ([255,216,255], 'jpg')]:
+        url = frame.evaluate("xs => URL.createObjectURL(new Blob([new Uint8Array(xs)]))", signature)
+        send(url)
+        send('meta:12')
+        assert json.loads(evaluate('self.packet')[3:])['suggested'] == guess
+        send('drop')
+    # A detached anchor never bubbles through the document. Check navigation metadata.
+    cdp = page.context.new_cdp_session(page)
+    fid = cdp.send('Page.getFrameTree')['frameTree']['frame']['id']
+    context = cdp.send('Page.createIsolatedWorld', dict(
+        frameId=fid, worldName='orbit.preview'))['executionContextId']
+    evaluate(mock + script)
+    assert page.evaluate('typeof self.OrbitFilePort') == 'undefined'
+    url = page.evaluate("""() => {
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(new Blob(['report']));
+        a.download='报告.md';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        return a.href;
+    }""")
+    assert evaluate('self.packet') == url
+    send(url)
+    send('meta:1')
+    info = json.loads(evaluate('self.packet')[2:])
+    assert info['name'] == '报告.md' and info['size'] == 6
+    send('read:2')
+    assert evaluate('self.packet') == '2:size:6'
+    send('drop')
+    evaluate('self.packet=null')
+    send('buff:3')
+    assert evaluate('self.packet') is None
     browser.close()
-    print('Opaque frame downloads passed')
+    print('Opaque and top-frame downloads passed')

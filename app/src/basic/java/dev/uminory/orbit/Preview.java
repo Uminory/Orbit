@@ -9,6 +9,7 @@ final class Preview {
     void reset() {}
     String prepare(String url) { return "blob:null/ · 不透明来源（基础版）"; }
     void metadata(android.webkit.ValueCallback<String> result) { result.onReceiveValue(null); }
-    void read(android.webkit.ValueCallback<String> result) { result.onReceiveValue(null); }
+    boolean matchedTop(String url) { return false; }
+    void read(android.webkit.ValueCallback<String> result, android.webkit.ValueCallback<byte[]> chunk) { result.onReceiveValue(null); }
     void release() {}
 }

@@ -4,6 +4,7 @@ import android.os.SystemClock;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import androidx.webkit.*;
+import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 
@@ -12,11 +13,14 @@ final class Preview {
     static final String SCRIPT = """
         (() => {
           const chain = location.ancestorOrigins;
-          if (self === top || self.origin !== 'null' || !chain.length ||
-              chain[chain.length-1] !== 'https://antigravity.google.com') return;
+          const site='https://antigravity.google.com';
+          const main=self===top;
+          if (main ? self.origin!==site :
+              self.origin!=='null' || !chain.length || chain[chain.length-1]!==site) return;
+          const base=main ? 'blob:'+site+'/' : 'blob:null/';
           const port = self.OrbitFilePort;
           let job, pinned;
-          addEventListener('pageshow', () => port.postMessage('ready'));
+          if (!main) addEventListener('pageshow', () => port.postMessage('ready'));
           addEventListener('pagehide', () => {
             job=pinned=null;
             port.postMessage('gone');
@@ -26,23 +30,34 @@ final class Preview {
               .then(r => r.ok ? r.blob() : null).catch(() => null);
           }
           function arm(e) {
-            if (!e.isTrusted) return;
+            if (main || !e.isTrusted) return;
             port.postMessage('touch');
           }
           addEventListener('pointerdown', arm, true);
           addEventListener('click', arm, true);
-          // A connected anchor may be revoked before Android calls DownloadListener.
+          function pin(url,name,trusted) {
+            if (!url.startsWith(base) || !/^[0-9a-fA-F-]{36}$/.test(url.slice(base.length))) return;
+            if (pinned?.url===url) {
+              if (name) pinned.name=name.slice(0,512);
+              return;
+            }
+            if (pinned && !trusted) return;
+            const item=pinned={url,name:name.slice(0,512),file:openBlob(url)};
+            port.postMessage(url);
+            setTimeout(() => { if (pinned === item) pinned=null; },5000);
+          }
           addEventListener('click', e => {
             const a=e.composedPath().find(n => n instanceof HTMLAnchorElement && n.hasAttribute('download'));
-            if (!a || !/^blob:null[/][0-9a-fA-F-]{36}$/.test(a.href)) return;
-            if (pinned && !e.isTrusted) return;
-            const item=pinned={url:a.href,name:a.download.slice(0,512),file:openBlob(a.href)};
-            port.postMessage(a.href);
-            setTimeout(() => { if (pinned === item) pinned=null; },5000);
+            if (a) pin(a.href,a.download,e.isTrusted);
           }, true);
+          // Chromium can report detached anchors here. Opaque frames may omit this event.
+          self.navigation?.addEventListener('navigate', e => {
+            if (e.isTrusted && typeof e.downloadRequest==='string')
+              pin(e.destination.url,e.downloadRequest,false);
+          });
           port.onmessage = async ({data}) => {
             if (data === 'drop') { job = null; return; }
-            if (data.startsWith('blob:null/')) {
+            if (data.startsWith(base)) {
               const match=pinned?.url === data ? pinned : null;
               job={offset:0,name:match?.name || '',file:match ? match.file : openBlob(data)};
               pinned=null;
@@ -53,10 +68,21 @@ final class Preview {
               if (current !== job) return;
               const type=(file?.type || '').split(';')[0].slice(0,128);
               let suggested='';
+              const unnamed=!current.name.includes('.') || /^download[.]bin$/i.test(current.name);
+              const generic=!type || type==='application/octet-stream';
+              if (file?.size && unnamed && generic) {
+                try {
+                  const h=new Uint8Array(await file.slice(0,8).arrayBuffer());
+                  const starts=(...xs)=>xs.every((x,i)=>h[i]===x);
+                  if (starts(137,80,78,71,13,10,26,10)) suggested='png';
+                  else if (starts(255,216,255)) suggested='jpg';
+                  else if (starts(37,80,68,70,45)) suggested='pdf';
+                  else if (starts(80,75,3,4) || starts(80,75,5,6)) suggested='zip';
+                } catch (_) {}
+              }
               // Only suggest a text extension for a small, complete UTF-8 file.
-              if (file?.size && file.size<=65536 &&
-                  (!current.name.includes('.') || /^download[.]bin$/i.test(current.name)) &&
-                  (!type || type==='application/octet-stream' || type==='text/plain')) {
+              if (!suggested && file?.size && file.size<=65536 && unnamed &&
+                  (generic || type==='text/plain')) {
                 try {
                   const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
                   if (!/[\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]/.test(text) && !text.startsWith('%PDF-'))
@@ -64,10 +90,11 @@ final class Preview {
                 } catch (_) {}
               }
               if (current === job) port.postMessage(data.slice(5)+':'+
-                JSON.stringify({name:current.name,type,suggested}));
+                JSON.stringify({name:current.name,type,suggested,size:file?.size ?? -1}));
               return;
             }
-            if (!job || !data.startsWith('read:')) return;
+            const buffer=data.startsWith('buff:');
+            if (!job || !(buffer || data.startsWith('read:'))) return;
             const current=job, prefix=data.slice(5)+':';
             let reply='error';
             try {
@@ -78,6 +105,17 @@ final class Preview {
               } else if (file && current.offset<file.size) {
                 const part=file.slice(current.offset,current.offset+196608);
                 const bytes=new Uint8Array(await part.arrayBuffer());
+                if (current!==job) return;
+                if (buffer) {
+                  const packet=new Uint8Array(bytes.length+4);
+                  new DataView(packet.buffer).setInt32(0,Number(data.slice(5)));
+                  packet.set(bytes,4);
+                  try {
+                    port.postMessage(packet.buffer);
+                    current.offset+=bytes.length;
+                    return;
+                  } catch (_) { /* Retry this slice as Base64 below. */ }
+                }
                 let binary='';
                 for(let i=0;i<bytes.length;i+=8192)
                   binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
@@ -87,11 +125,14 @@ final class Preview {
             } catch (_) {}
             if (current === job) port.postMessage(prefix+reply);
           };
-          port.postMessage('ready');
+          if (!main) port.postMessage('ready');
         })()
         """;
 
     private boolean supported;
+    private String topLink;
+    private JavaScriptReplyProxy topFrame;
+    private ValueCallback<byte[]> binary;
     private JavaScriptReplyProxy recent, owner;
     private final IdentityHashMap<JavaScriptReplyProxy, String> frames = new IdentityHashMap<>();
     private long gestureUntil, frameUntil;
@@ -108,8 +149,29 @@ final class Preview {
             var rules = Collections.singleton("*");
             WebViewCompat.addWebMessageListener(page, "OrbitFilePort", rules, world,
                     (v, msg, origin, main, sender) -> {
-                        if (main || !Policy.workspace(v.getUrl())) return;
+                        if (!Policy.workspace(v.getUrl())) return;
+                        if (msg.getType() == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+                            if (sender != owner || binary == null) return;
+                            byte[] packet = msg.getArrayBuffer();
+                            if (packet.length <= 4 || packet.length > 196612
+                                    || ByteBuffer.wrap(packet).getInt() != sequence) return;
+                            var cb = binary;
+                            waiting = null;
+                            binary = null;
+                            cb.onReceiveValue(packet);
+                            return;
+                        }
                         String data = msg.getData();
+                        if (main && data != null && data.startsWith("blob:https://antigravity.google.com/")
+                                && data.length() < 128) {
+                            topLink = data;
+                            topFrame = sender;
+                            v.postDelayed(() -> {
+                                if (topLink == data) { topLink = null; topFrame = null; }
+                            }, 5000);
+                            return;
+                        }
+                        if (main && sender != owner) return;
                         if ("gone".equals(data)) {
                             frames.remove(sender);
                             if (recent == sender) recent = null;
@@ -125,6 +187,7 @@ final class Preview {
                                 && data.startsWith(sequence + ":") && data.length() < 262180) {
                             var cb = waiting;
                             waiting = null;
+                            binary = null;
                             cb.onReceiveValue(data.substring(data.indexOf(':')+1));
                         }
                     });
@@ -145,8 +208,18 @@ final class Preview {
         gestureUntil = SystemClock.elapsedRealtime() + 5000;
     }
 
+    boolean matchedTop(String url) {
+        return url.equals(topLink) && SystemClock.elapsedRealtime() < gestureUntil;
+    }
+
     String prepare(String url) {
         if (!supported) return "当前 WebView 不支持隔离下载，请更新系统 WebView";
+        if (matchedTop(url)) {
+            owner = topFrame;
+            topFrame = null;
+            topLink = null;
+            return start(url);
+        }
         if (!url.matches("blob:null/[0-9a-fA-F-]{36}")) return "不支持的临时文件标识";
         long now = SystemClock.elapsedRealtime();
         boolean direct = recent != null && now < frameUntil;
@@ -167,6 +240,10 @@ final class Preview {
         }
         frames.replaceAll((key, value) -> null);
         recent = null;
+        return start(url);
+    }
+
+    private String start(String url) {
         gestureUntil = frameUntil = 0;
         try { owner.postMessage(url); }
         catch (RuntimeException e) { owner = null; return "预览页面已关闭"; }
@@ -174,7 +251,11 @@ final class Preview {
     }
 
     void metadata(ValueCallback<String> result) { request("meta:", result); }
-    void read(ValueCallback<String> result) { request("read:", result); }
+    void read(ValueCallback<String> result, ValueCallback<byte[]> chunk) {
+        if (chunk != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER))
+            binary = chunk;
+        request(binary == null ? "read:" : "buff:", result);
+    }
 
     private void request(String command, ValueCallback<String> result) {
         waiting = result;
@@ -183,6 +264,7 @@ final class Preview {
     }
 
     void release() {
+        binary = null;
         waiting = null;
         if (owner != null) {
             try { owner.postMessage("drop"); } catch (RuntimeException ignored) {}
@@ -193,6 +275,8 @@ final class Preview {
     void reset() {
         release();
         frames.clear();
+        topLink = null;
+        topFrame = null;
         overflow = false;
         recent = null;
         gestureUntil = frameUntil = 0;

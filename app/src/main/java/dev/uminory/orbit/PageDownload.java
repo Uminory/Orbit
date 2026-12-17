@@ -27,7 +27,12 @@ final class PageDownload {
     private boolean active;
     private boolean pinned;
     private final Preview preview;
-    private boolean opaque;
+    private boolean isolated;
+    private final SaveUi status;
+    private final int saveId;
+    private Runnable afterPicker;
+    private Uri selected;
+    private String savedType, savedName;
     private final Runnable timeout = () -> finish("页面未响应，请重新下载");
 
     boolean active() { return active; }
@@ -37,7 +42,9 @@ final class PageDownload {
     private Uri file;
     private OutputStream out;
 
-    PageDownload(Activity activity, WebView page, Preview preview) {
+    PageDownload(Activity activity, WebView page, Preview preview, int saveId) {
+        this.saveId = saveId;
+        status = new SaveUi(activity);
         this.preview = preview;
         this.activity = activity;
         this.page = page;
@@ -80,7 +87,7 @@ final class PageDownload {
         if ((!blob && url.length() > LocalFile.MAX_DATA) || (blob && url.length() > 2048)) {
             note("文件链接过大，无法保存"); return;
         }
-        opaque = url.startsWith("blob:null/");
+        boolean opaque = url.startsWith("blob:null/");
         if (blob && !opaque) {
             String problem = LocalFile.blobProblem(url);
             if (problem != null) {
@@ -93,7 +100,8 @@ final class PageDownload {
         try { mime = LocalFile.mime(url, hint); }
         catch (IllegalArgumentException e) { note("文件链接格式错误"); return; }
         active = true;
-        if (opaque) {
+        if (opaque || preview.matchedTop(url)) {
+            isolated = true;
             // Anchor notifications and DownloadListener use different WebView queues.
             ui.postDelayed(() -> {
                 if (!active) return;
@@ -176,6 +184,9 @@ final class PageDownload {
     }
 
     private void confirm(String header, String hint, String data, JSONObject info) {
+        long length = info.optLong("size", -1);
+        if (isolated && length < 0) { explain("预览文件已失效或无法读取"); return; }
+        if (length > LocalFile.MAX_BLOB) { explain("临时文件超过 128 MiB"); return; }
         String blobType = LocalFile.mime("", info.optString("type"));
         String mime = blobType.equals("application/octet-stream") ? hint : blobType;
         var types = MimeTypeMap.getSingleton();
@@ -185,7 +196,7 @@ final class PageDownload {
             default -> types.getExtensionFromMimeType(mime);
         };
         String guess = info.optString("suggested");
-        boolean inferred = (guess.equals("md") || guess.equals("txt"))
+        boolean inferred = guess.matches("md|txt|pdf|png|jpg|zip")
                 && (mime.equals("application/octet-stream") || mime.equals("text/plain"))
                 && (FileNames.extension(FileNames.disposition(header)).isEmpty()
                     || FileNames.disposition(header).equalsIgnoreCase("download.bin"));
@@ -199,15 +210,15 @@ final class PageDownload {
         input.setText(name);
         input.setSelectAllOnFocus(true);
         AlertDialog editor = new AlertDialog.Builder(activity).setTitle("保存到 Download/Orbit")
-                .setMessage((inferred ? "根据内容建议后缀，请核对" : "可修改文件名和后缀") + "\n" + mime)
+                .setMessage((inferred ? "根据内容建议后缀，请核对" : "可修改文件名和后缀") + "\n" + mime + (length >= 0 ? "  ·  " + status.size(length) : ""))
                 .setView(input)
                 .setNegativeButton("取消", (d,i) -> cancel())
                 .setOnCancelListener(d -> cancel())
-                .setPositiveButton("保存", null).create();
+                .setNeutralButton("另存为…", null).setPositiveButton("保存", null).create();
         dialog = editor;
         editor.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         editor.show();
-        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        android.view.View.OnClickListener submit = v -> {
             if (!active || !Policy.workspace(page.getUrl())) { cancel(); return; }
             String chosen = input.getText().toString();
             if (chosen.isEmpty() || !chosen.equals(FileNames.clean(chosen))) {
@@ -221,20 +232,55 @@ final class PageDownload {
             };
             editor.dismiss();
             dialog = null;
-            save(chosen, type == null ? "application/octet-stream" : type, data, null);
-        });
+            String finalType = type == null ? "application/octet-stream" : type;
+            if (v == editor.getButton(AlertDialog.BUTTON_NEUTRAL)) {
+                afterPicker = () -> save(chosen, finalType, data, null);
+                Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(finalType)
+                        .putExtra(Intent.EXTRA_TITLE, chosen);
+                try { activity.startActivityForResult(create, saveId); }
+                catch (RuntimeException e) { finish("无法打开系统保存窗口"); }
+            } else save(chosen, finalType, data, null);
+        };
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(submit);
+        editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(submit);
+    }
+
+    boolean destination(int id, int result, Intent data) {
+        if (id != saveId || afterPicker == null) return false;
+        Runnable resume = afterPicker;
+        afterPicker = null;
+        if (result != Activity.RESULT_OK || !active || !Policy.workspace(page.getUrl())) {
+            cancel();
+            return true;
+        }
+        Uri uri = data == null ? null : data.getData();
+        if (uri == null || !"content".equals(uri.getScheme()) ||
+                activity.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            finish("无法写入所选位置");
+            return true;
+        }
+        selected = uri;
+        resume.run();
+        return true;
     }
 
     private void save(String name, String mime, String data, String text) {
-        note("正在保存，请保持页面打开");
+        savedType = mime;
+        savedName = name;
+        status.begin(name, this::cancel);
         IO.execute(() -> {
             try {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Orbit");
-                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                file = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                file = selected;
+                if (file == null) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Orbit");
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    file = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                }
                 if (file == null) throw new IOException();
                 out = resolver.openOutputStream(file);
                 if (out == null) throw new IOException();
@@ -265,23 +311,36 @@ final class PageDownload {
                 try { expected = Long.parseLong(value.substring(5)); }
                 catch (RuntimeException e) { finish("无法读取文件大小"); return; }
                 if (expected < 0 || expected > LocalFile.MAX_BLOB) { finish("临时文件超过 128 MiB"); return; }
+                status.update(0, expected);
                 if (expected == 0) finish(null); else poll(0);
                 return;
             }
-            IO.execute(() -> {
-                try {
-                    byte[] chunk = Base64.getDecoder().decode(value);
-                    if (chunk.length != next-offset) throw new IOException();
-                    out.write(chunk);
-                    ui.post(() -> {
-                        offset = next;
-                        if (offset == expected) finish(null); else poll(0);
-                    });
-                } catch (Exception e) { ui.post(() -> finish("写入失败，请重新下载")); }
-            });
+            writeChunk(next, value, null);
         };
-        if (opaque) preview.read(value -> result.onReceiveValue(value == null ? null : "\"" + value + "\""));
+        if (isolated) preview.read(value -> result.onReceiveValue(value == null ? null : "\"" + value + "\""),
+                expected < 0 ? null : packet -> {
+                    ui.removeCallbacks(timeout);
+                    if (active) writeChunk(next, null, packet);
+                });
         else page.evaluateJavascript(READ.replace("SLOT", key).replace("OFFSET", Long.toString(next)), result);
+    }
+
+    // ArrayBuffer frames have a four-byte sequence number already checked by Preview.
+    private void writeChunk(long next, String encoded, byte[] packet) {
+        IO.execute(() -> {
+            try {
+                int start = packet == null ? 0 : 4;
+                byte[] bytes = packet == null ? Base64.getDecoder().decode(encoded) : packet;
+                if (bytes.length - start != next - offset) throw new IOException();
+                out.write(bytes, start, bytes.length - start);
+                ui.post(() -> {
+                    if (!active) return;
+                    offset = next;
+                    status.update(offset, expected);
+                    if (offset == expected) finish(null); else poll(0);
+                });
+            } catch (Exception e) { ui.post(() -> finish("写入失败，请重新下载")); }
+        });
     }
 
     void cancel() { finish(""); }
@@ -290,7 +349,9 @@ final class PageDownload {
     private void finish(String error) {
         if (!active) return;
         active = false;
-        if (opaque) preview.release();
+        afterPicker = null;
+        status.close();
+        if (isolated) preview.release();
         ui.removeCallbacks(timeout);
         if (dialog != null) dialog.dismiss();
         dialog = null;
@@ -300,17 +361,28 @@ final class PageDownload {
             boolean saved = false;
             try {
                 if (out != null) out.close();
-                if (error == null && file != null) {
+                if (error == null && selected != null) saved = true;
+                else if (error == null && file != null) {
                     ContentValues values = new ContentValues();
                     values.put(MediaStore.MediaColumns.IS_PENDING, 0);
                     saved = resolver.update(file, values, null, null) == 1;
                 }
             } catch (Exception ignored) {}
-            if (!saved && file != null) {
+            if (!saved && file != null && selected == null) {
                 try { resolver.delete(file, null, null); } catch (RuntimeException ignored) {}
             }
-            String text = saved ? "已保存到 Download/Orbit" : error == null ? "保存失败" : error;
-            if (!text.isEmpty()) ui.post(() -> note(text));
+            if (saved) {
+                try (var cursor = resolver.query(file, new String[]{MediaStore.MediaColumns.DISPLAY_NAME},
+                        null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) savedName = cursor.getString(0);
+                } catch (RuntimeException ignored) {}
+                ui.post(() -> status.saved(file, savedType, savedName, selected != null));
+            } else {
+                String message = error == null ? "保存失败" : error;
+                if (selected != null) message += " 所选位置可能保留未完成的文件";
+                String text = message.trim();
+                if (!text.isEmpty()) ui.post(() -> note(text));
+            }
         });
     }
 

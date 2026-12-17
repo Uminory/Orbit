@@ -1,24 +1,30 @@
-# Orbit 0.2.5
+# Orbit 0.3.0
 
-自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核。默认基础版没有第三方运行时依赖。
+自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核。标准版使用 AndroidX WebKit 1.18.0 及其传递依赖。可选基础版只使用系统 API。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 11。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 12。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+
+## 0.3.0 原生下载体验
+
+- 标准版默认包含隔离下载。点击网页生成的 Blob 或 data 文件时，可以修改名称，选择「保存」写入 Download/Orbit，或选「另存为…」通过系统文档选择器指定位置。系统可能列出云端提供商，请留意所选位置。普通 HTTPS 下载仍交给 DownloadManager。
+- 已匹配的 Blob 会显示原始大小，保存时显示进度，可取消。请保持页面打开。默认位置失败时尝试删除 MediaStore 未完成记录。另存为时 Orbit 不删除文档提供商返回的 URI，失败或取消后可能留下部分文件。完成后可点「打开」或「分享」，只向选中的应用授予该文件的临时读取权限。
+- 支持 WEB_MESSAGE_ARRAY_BUFFER 的系统 WebView 在隔离通道优先传输 192 KiB 二进制分块，校验发送框架、请求序号和分块长度。缺少支持或脚本发送抛错时使用 Base64。只在用户确认后传输正文，Blob 上限仍为 128 MiB。
+- 在 Antigravity 顶层页面和其不透明子框架的独立脚本世界监听下载链接和 Navigation API 的 downloadRequest，不替换页面函数。在桌面 Chromium 测试中，顶层未挂入 DOM 的下载链接可取名，不透明沙箱未触发该导航事件。若无文件名和有效 MIME，另可根据文件头建议 PDF、PNG、JPEG 和 ZIP 后缀。ZIP 容器也可能是其他格式，保存前请核对。
+- 桌面模拟测试覆盖二进制传输、发送异常回退、取消后停止读取、顶层链接立即撤销、沙箱预览和文件名。Android 文件提供商、打开与分享、实际站点的文件名仍需在设备上验证。
 
 ## 0.2.5 下载命名
 
 - 下载 blob 和 data 文件时可以在确认框修改完整文件名。保存时按最终扩展名选择 MediaStore 类型，不转换文件内容。文件名中的路径分隔符和控制字符会被替换。系统可能对重名文件自动编号。
-- 实验版在匹配的预览下载链接上保留 download 属性，优先采用它提供的文件名，其次读取 WebView 的 Content-Disposition。网页通过未挂载的链接触发下载时可能取不到原名，此时使用 Orbit 加时间戳。
+- 标准版在匹配的预览下载链接上保留 download 属性，优先采用它提供的文件名，其次读取 WebView 的 Content-Disposition。网页通过未挂载的链接触发下载时可能取不到原名，此时使用 Orbit 加时间戳。
 - 无可用扩展名时参考 Blob 类型和系统 MIME 映射。对类型缺失、通用二进制或纯文本的小文件（最多 64 KiB），隔离脚本可在本地检查完整 UTF-8 文本并建议 .md（含井号标题）或 .txt。此建议可能出错，保存前可修改。确认前传回名称、类型和建议后缀，不传文件正文。无法识别时保留 .bin。
 - 测试命令见下方。另可单独编译 FileNames.java 和 checks/FileNamesCheck.java，运行 dev.uminory.orbit.FileNamesCheck。
 
 ## 0.2.4 不透明来源下载实验
 
-基础版仍提示 blob:null/。要测试隔离预览框下载，使用以下命令构建实验版（额外引入 AndroidX WebKit 1.18.0 及其传递依赖）。两版包名、版本号与输出路径相同。
-
-    ./gradlew -PpreviewDownloads :app:assembleRelease
+0.2.x 通过 -PpreviewDownloads 启用此功能，从 0.3.0 开始标准版默认启用。
 
 - 需要系统 WebView 支持 JS_INJECTION_IN_FRAME_AND_WORLD 和 WEB_MESSAGE_LISTENER。若提示不支持，更新系统 WebView 后重试。没有向页面世界注入接口的兼容模式。
-- 实验版在所有框架的独立脚本世界注册消息端口和启动脚本。只有顶层为 Antigravity 网站的不透明子框架监听点击、按下和下载锚点事件。Android 只在工作区接受消息。
+- 标准版在所有框架的独立脚本世界注册消息端口和启动脚本。不透明子框架须有 Antigravity 顶层页面。Android 只在工作区接受消息。
 - 0.2.4 支持外层工具栏触发内层下载。最近 5 秒内须有工作区触摸或框内可信操作。应用优先匹配框架报告的完整 blob:null/ 链接，其次选直接交互的框架，最后才尝试唯一登记的框架。最多登记 32 个框架，不广播文件链接。WebView 不提供下载发起框架，此匹配可能失败。
 - 框架尝试在本地读取临时文件。对挂在文档内的下载链接，点击时可提前保留对象最多 5 秒以应对立即撤销。仅收到匹配的下载请求且用户确认后才向应用分块传送并保存到 Download/Orbit，限制 128 MiB。没有修改网页的 fetch、URL.createObjectURL 或 click 方法。
 - 若提示没有已连接框架，说明未收到有效的隔离框架注册。若提示多个框架未匹配，可尝试关闭其他预览后再次下载。若文件在其他框架或 Worker 中生成、链接提前撤销、脚本受限或框架已关闭，仍可能无法读取。请保留提示文字，无需提供临时链接。
@@ -70,6 +76,8 @@
 安装 JDK 21、Android SDK Platform 36 和 Build Tools 36.0.0。配置 ANDROID_HOME 或使用 Android Studio 打开工程。Windows 将 ./gradlew 替换为 gradlew.bat。
 
     ./gradlew :app:assembleRelease
+
+如需无 AndroidX 的基础版，请使用 ./gradlew -PbasicDownloads :app:assembleRelease。基础版不支持 blob:null/。两个版本共用包名、版本号与输出路径。
 
 产物为 app/build/outputs/apk/release/app-release-unsigned.apk。用 Android Studio 的 Generate Signed App Bundle or APK 或 Android SDK apksigner 签名。不要将密钥或密码文件提交至仓库。若已装不同签名版本，先保存未同步内容再卸载。
 
