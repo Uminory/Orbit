@@ -16,17 +16,31 @@ final class WorkspaceTools {
     private Dialog panel;
     private Button zoomLabel;
     private boolean workspace;
+    private ToolHandle handle;
 
-    private final Runnable pasteText;
+    private final Reading reading;
+    private final Runnable find, pasteText;
 
-    WorkspaceTools(Activity activity, WebView page, Runnable pasteText) {
+    WorkspaceTools(Activity activity, WebView page, Reading reading, Runnable find, Runnable pasteText) {
+        this.reading = reading;
+        this.find = find;
         this.pasteText = pasteText;
         this.activity = activity;
         this.page = page;
         prefs = activity.getSharedPreferences("reading", Context.MODE_PRIVATE);
+        reading.wrap(prefs.getBoolean("wrap", false));
+    }
+
+    void attach(FrameLayout frame) {
+        handle = new ToolHandle(frame, prefs, this::show);
+    }
+
+    void route(boolean active) {
+        if (active != workspace) workspace(active);
     }
 
     void workspace(boolean active) {
+        if (handle != null) handle.show(active && prefs.getBoolean("handle", false));
         workspace = active;
         page.getSettings().setTextZoom(active ? prefs.getInt("zoom", 100) : 100);
         setPrivate(prefs.getBoolean("private", false));
@@ -70,6 +84,13 @@ final class WorkspaceTools {
         zoomLabel.setContentDescription("当前字号 " + zoom + "%，点按恢复默认");
     }
 
+    private void jump(boolean bottom) {
+        close();
+        if (!Policy.workspace(page.getUrl()) || reading.jump(bottom)) return;
+        if (bottom) page.pageDown(true);
+        else page.pageUp(true);
+    }
+
     private void confirm(boolean home) {
         close();
         new AlertDialog.Builder(activity)
@@ -107,11 +128,34 @@ final class WorkspaceTools {
         header.addView(button("完成", sheet::dismiss));
         box.addView(header);
 
+        row(box, button("页内查找", () -> { close(); page.post(find); }),
+                button("到顶部", () -> jump(false)), button("到底部", () -> jump(true)));
+
         Button reset = button(page.getSettings().getTextZoom() + "%", () -> changeZoom(100));
         reset.setContentDescription("恢复默认字号");
         zoomLabel = reset;
         row(box, button("缩小", () -> changeZoom(page.getSettings().getTextZoom()-10)), reset,
                 button("放大", () -> changeZoom(page.getSettings().getTextZoom()+10)));
+        if (reading.available()) {
+            Switch wrap = new Switch(activity);
+            wrap.setText("代码块自动换行");
+            wrap.setMinHeight(dp(52));
+            wrap.setChecked(prefs.getBoolean("wrap", false));
+            wrap.setOnCheckedChangeListener((b,on) -> {
+                reading.wrap(on);
+                prefs.edit().putBoolean("wrap", on).apply();
+            });
+            box.addView(wrap);
+        }
+        Switch shortcut = new Switch(activity);
+        shortcut.setText("单手工具按钮 · 可拖动");
+        shortcut.setMinHeight(dp(52));
+        shortcut.setChecked(prefs.getBoolean("handle", false));
+        shortcut.setOnCheckedChangeListener((b,on) -> {
+            prefs.edit().putBoolean("handle", on).apply();
+            handle.show(workspace && on);
+        });
+        box.addView(shortcut);
         Switch awake = new Switch(activity);
         awake.setText("保持亮屏 · 本次阅读");
         awake.setMinHeight(dp(52));

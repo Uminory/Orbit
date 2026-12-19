@@ -19,6 +19,8 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private Recovery recovery;
     private WorkspaceTools tools;
+    private PageFind find;
+    private Reading reading;
     private TwoFingerHold hold;
     private Button backHint;
     private boolean multiple;
@@ -49,11 +51,6 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         page = new WebView(this);
         microphone = new Microphone(this, page);
-        tools = new WorkspaceTools(this, page, () -> {
-            if (beginLocalDownload()) localDownload.pasteText();
-        });
-        tools.workspace(false);
-        hold = new TwoFingerHold(page, tools::show);
         WebSettings s = page.getSettings();
         // Chromium handles Vary, freshness and revalidation, including versioned gstatic URLs.
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -67,7 +64,21 @@ public final class MainActivity extends Activity {
         s.setUserAgentString(Policy.browserUA(s.getUserAgentString()));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, true);
+        find = new PageFind(page);
+        reading = new Reading(page, this::offerUndo);
+        tools = new WorkspaceTools(this, page, reading, this::openFind, () -> {
+            if (beginLocalDownload()) localDownload.pasteText();
+        });
+        tools.workspace(false);
+        hold = new TwoFingerHold(page, tools::show);
         preview = new Preview(page);
+        // Only page touches can qualify a preview download. Native controls are separate.
+        page.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && Policy.workspace(page.getUrl()))
+                preview.touch();
+            hold.observe(event);
+            return false;
+        });
         page.setWebViewClient(new Browser());
         page.setWebChromeClient(new Chrome());
         page.setDownloadListener((url, ua, disposition, mime, size) -> {
@@ -83,8 +94,10 @@ public final class MainActivity extends Activity {
         origin.setPadding(0, 12, 0, 12);
         origin.setVisibility(View.GONE);
         root.addView(origin, -1, -2);
+        root.addView(find, -1, -2);
         FrameLayout frame = new FrameLayout(this);
         frame.addView(page);
+        tools.attach(frame);
         launchIcon = new ImageView(this);
         launchIcon.setImageResource(R.drawable.orbit);
         launchIcon.setBackgroundColor((getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
@@ -167,6 +180,8 @@ public final class MainActivity extends Activity {
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
             if (localDownload != null) localDownload.abandon();
             preview.reset();
+            find.close();
+            reading.reset();
             microphone.deny();
             complete(null);
             recovery.clear();
@@ -189,6 +204,12 @@ public final class MainActivity extends Activity {
             if (login) signedInRoute = true;
             origin.setText(host);
             origin.setVisibility(login ? View.VISIBLE : View.GONE);
+        }
+
+        @Override public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+            boolean active = Policy.workspace(url);
+            if (!active) find.close();
+            tools.route(active);
         }
 
         @Override public void onPageCommitVisible(WebView v, String url) {
@@ -311,26 +332,50 @@ public final class MainActivity extends Activity {
         complete(files);
     }
 
+    private void offerUndo(Runnable undo) {
+        if (isFinishing() || page == null || recovery.isShown() || !page.isShown()) return;
+        resetBack();
+        backHint.setText("已跳转    ·    回到原位");
+        backHint.setOnClickListener(v -> {
+            resetBack();
+            undo.run();
+        });
+        backHint.setVisibility(View.VISIBLE);
+        backHint.postDelayed(hideHint, 5500);
+    }
+
+    private void openFind() {
+        if (page == null || recovery.isShown() || launchIcon.isShown()) return;
+        resetBack();
+        find.show();
+    }
+
     private void resetBack() {
         lastBack = 0;
         backHint.removeCallbacks(hideHint);
         backHint.setVisibility(View.GONE);
     }
 
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (preview != null && page != null && event.getActionMasked() == MotionEvent.ACTION_DOWN
-                && !recovery.isShown() && !launchIcon.isShown() && Policy.workspace(page.getUrl()))
-            preview.touch();
-        if (hold != null && page != null && !recovery.isShown() && !launchIcon.isShown())
-            hold.observe(event);
-        return super.dispatchTouchEvent(event);
-    }
-
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.isCtrlPressed()
-                && event.getKeyCode() == KeyEvent.KEYCODE_COMMA) {
-            tools.show();
-            return true;
+        if (page != null && event.getAction() == KeyEvent.ACTION_DOWN
+                && (event.isCtrlPressed() || find.visible())
+                && Policy.workspace(page.getUrl()) && !recovery.isShown()) {
+            int key = event.getKeyCode();
+            if (event.isCtrlPressed() && key == KeyEvent.KEYCODE_COMMA) {
+                tools.show();
+                return true;
+            }
+            if (event.isCtrlPressed() && key == KeyEvent.KEYCODE_F) {
+                openFind();
+                return true;
+            }
+            if (find.visible()) {
+                if (key == KeyEvent.KEYCODE_ESCAPE) { find.close(); return true; }
+                if (key == KeyEvent.KEYCODE_F3 || (event.isCtrlPressed() && key == KeyEvent.KEYCODE_G)) {
+                    find.step(!event.isShiftPressed());
+                    return true;
+                }
+            }
         }
         return super.dispatchKeyEvent(event);
     }
@@ -346,6 +391,7 @@ public final class MainActivity extends Activity {
             page.getWindowInsetsController().hide(WindowInsets.Type.ime());
             return;
         }
+        if (find.visible()) { find.close(); return; }
         var history = page.copyBackForwardList();
         for (int i = history.getCurrentIndex()-1; i >= 0; i--) {
             String previous = history.getItemAtIndex(i).getUrl();
@@ -390,6 +436,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop() {
         microphone.deny();
+        find.close();
         tools.close();
         if (page != null) {
             page.setKeepScreenOn(false);
@@ -411,6 +458,8 @@ public final class MainActivity extends Activity {
     private void dispose() {
         if (localDownload != null) localDownload.abandon();
         preview.reset();
+        find.close();
+        reading.reset();
         backHint.removeCallbacks(slowLoad);
         resetBack();
         hold.cancel();
