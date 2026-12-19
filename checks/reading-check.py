@@ -70,6 +70,85 @@ def exercise(run):
 
 
 
+
+def mobile(run, frame):
+    # Recreate labels, not the site's DOM. Plain elements have no ARIA roles to rely on.
+    items = Path('checks/mobile-labels.txt').read_text().splitlines()
+    assert len(items) == len(set(items))
+    frame.evaluate("""items => {
+        const panel = document.createElement('div');
+        panel.id = 'mobile';
+        for (const item of items) {
+            const row = document.createElement('div');
+            row.textContent = item;
+            panel.append(row);
+        }
+        document.body.append(panel);
+    }""", items)
+    run("OrbitReading.onmessage({data:'zh'})")
+    result = frame.locator('#mobile > div').all_text_contents()
+    assert len(result) == len(items)
+    missed = [k for k,v in zip(items, result) if not any('一' <= c <= '龥' for c in v)]
+    assert not missed, missed
+    pairs = dict(zip(items, result))
+    assert pairs['System'] == '系统'
+    assert pairs['82% left'] == '剩余 82%'
+    assert pairs['Resets in 2d 11h'] == '2天11小时后重置'
+    assert pairs['Your plan: Google AI Plus'] == '当前套餐：Google AI Plus'
+    assert '2天11小时' in pairs['You have used some of your weekly limit, it will fully refresh in 2 days, 11 hours.']
+    frame.evaluate("""() => {
+        const tray = document.createElement('section');
+        tray.id = 'tray';
+        tray.innerHTML = `
+          <div id="reset">Resets in <span>5h</span></div>
+          <div id="percent"><span>73</span>% left</div>
+          <div id="units"><span>2</span> days, <span>11</span> hours.</div>
+          <div id="nested" contenteditable="true"><p data-placeholder="Ask anything, @ to mention, / for actions">New Conversation</p></div>
+          <div id="long">Plans the work, makes design decisions, and reviews the result. Pick a top-tier model. You can also pick one per conversation from the Orchestrator row in the model menu.</div>
+          <div id="count">Resets in 3h 19m</div>
+          <div id="model">Gemini Neon High</div>
+          <div id="newbadge">New</div>
+          <div role="radio" id="radio">System</div>
+          <div class="material-symbols-rounded">folder</div>
+          <div class="conversation-title">New Conversation</div>
+          <div data-message-content><span>Resets in 2d 11h</span></div>
+          <div class="markdown"><div>Weekly limit</div></div>
+          <div data-file-path>Permissions</div>
+          <div class="xterm"><div>Open Settings</div></div>
+          <pre>Automations</pre><kbd>Ctrl + K</kbd>`;
+        document.body.append(tray);
+    }""")
+    frame.wait_for_function("document.querySelector('#count').textContent==='3小时19分钟后重置'", timeout=3000)
+    assert frame.text_content('#reset') == '重置倒计时： 5小时'
+    assert frame.text_content('#percent') == '73% 可用'
+    assert frame.text_content('#units') == '2 天 11 小时。'
+    assert frame.text_content('#model') == 'Gemini Neon 高'
+    assert frame.text_content('#radio') == '跟随系统'
+    assert frame.text_content('#newbadge') == '新'
+    assert frame.text_content('#nested') == 'New Conversation'
+    assert frame.get_attribute('#nested p', 'data-placeholder') == '输入消息，@ 提及内容，/ 使用命令'
+    assert frame.text_content('#long').startswith('负责规划')
+    assert frame.locator('#tray > :nth-child(n+10)').all_text_contents() == [
+        'folder','New Conversation','Resets in 2d 11h','Weekly limit','Permissions',
+        'Open Settings','Automations','Ctrl + K']
+    frame.evaluate("""() => {
+        document.querySelector('#count').firstChild.data='Resets in 1d 3h';
+        document.querySelector('#percent span').textContent='58';
+        document.querySelector('#nested p').dataset.placeholder='Search shortcuts…';
+    }""")
+    frame.wait_for_function("document.querySelector('#count').textContent==='1天3小时后重置'", timeout=3000)
+    assert frame.text_content('#percent') == '58% 可用'
+    assert frame.get_attribute('#nested p', 'data-placeholder') == '搜索快捷键…'
+    run("OrbitReading.onmessage({data:'original'})")
+    assert frame.text_content('#count') == 'Resets in 1d 3h'
+    assert frame.text_content('#percent') == '58% left'
+    assert frame.get_attribute('#nested p', 'data-placeholder') == 'Search shortcuts…'
+    frame.eval_on_selector('#tray', 'el=>el.remove()')
+    assert frame.locator('#mobile > div').all_text_contents() == items
+    frame.eval_on_selector('#mobile', 'el=>el.remove()')
+    print(len(items), 'mobile labels translated and restored')
+
+
 def labels(run, frame):
     def send(command):
         run("OrbitReading.onmessage({data:" + json.dumps(command) + "})")
@@ -145,10 +224,12 @@ with sync_playwright() as p:
     page.goto(site + '/u/1/')
     run = attach(page, page.main_frame)
     exercise(run)
+    mobile(run, page.main_frame)
     labels(run, page.main_frame)
     page.goto(site + '/embed')
     run = attach(page, page.frames[1])
     exercise(run)
+    mobile(run, page.frames[1])
     labels(run, page.frames[1])
     for url in [site + '/oauth', site + '/signin', site + '/continue', app, 'https://example.org']:
         page.goto(url)

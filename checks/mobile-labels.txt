@@ -1,0 +1,166 @@
+Automations
+Plugins
+Offline
+Ask anything, @ to mention, / for actions
+Model
+High
+Medium
+New
+Orchestrator
+View Usage
+Higher limits on AI Ultra
+Upgrade to AI Ultra
+Add Context
+Folder
+Mentions
+Actions
+Usage
+Gemini Models
+Weekly limit
+82% left
+Resets in 2d 11h
+5h limit
+73% left
+Resets in 3h 19m
+Claude and GPT models
+100% left
+Preferences
+Agent
+Permissions
+System
+Environments
+Configure your interface layout, chat input, application behavior, and workspace defaults.
+Interface Layout
+Knowledge Work
+Simplified interface for research, writing, and everyday tasks.
+Software Engineering
+Full interface for coding, developer tools, and managing agents.
+Input Box
+Queued messages
+Configure when follow-up messages are sent.
+Queue
+Send Immediately
+Keyboard shortcuts
+Enter to send
+Send messages with the keyboard's Enter key instead of starting a new line.
+Configure the agent’s visual theme and display preferences.
+Chat
+Conversation steps
+Choose how much detail is shown during a conversation.
+Default
+Verbose
+Theme
+Contrast
+Strong
+Font
+Font size
+Appears larger on mobile
+Light Theme
+Preset
+Default Light
+Background
+Foreground
+Accent
+Code Preview
+Dark Theme
+Default Dark
+Advanced Settings
+Chat Layout
+Context and quota indicator
+Show how full the context window is next to the send button. Click it for a breakdown and to see your model quota.
+Accessibility
+Custom context menus
+Replace the default browser right-click menu with quick actions.
+Screen reader mode
+Optimize the interface and terminal output for screen readers.
+Configure voice mode and speech dictation preferences.
+Voice
+The voice used in Voice mode. Powered by Gemini Live.
+Not set
+Change
+Microphone
+Input device for voice mode and dictation.
+System default
+Volume
+How loud Antigravity's voice is.
+Shortcuts
+Keyboard shortcuts for quick navigation and control.
+Search shortcuts...
+Navigation
+Open Conversation Picker
+Open File Search
+Open Command Palette
+New Conversation
+Close Tab
+New Tab
+Reopen Closed Tab
+Select Previous Conversation
+Select Next Conversation
+Move Conversation Up
+Move Conversation Down
+Previous Side Panel Tab
+Next Side Panel Tab
+Open Keyboard Shortcuts
+Open Settings
+Conversation
+Focus Input
+Submit Prompt (Alternate to Enter)
+Enter always submits. This adds a second shortcut.
+Jump to Previous Prompt
+Jump to Next Prompt
+Cancel Generation
+Toggle Model Selector
+Toggle Project Selector
+Toggle Voice Recording
+Mute Voice Mic
+Mute Voice Speaker
+Find in Conversation
+Find in Pane
+Add to Chat/Quote
+Comment on Selection
+Pin / Unpin Conversation
+Archive This Conversation
+Layout Controls
+Toggle Sidebar
+Toggle Side Panel
+Toggle Maximize Side Panel
+Toggle Overview Panel
+Toggle Terminal
+Split Terminal
+New Terminal Tab
+Terminal: Add to Chat
+Terminal: Select All
+Manage your model quota and credits.
+Plan
+Your plan: Google AI Plus
+You can upgrade to a Google AI Ultra plan to receive higher rate limits.
+Orchestrator Settings
+Choose the models Orchestrator uses. A larger, smarter orchestrator model with a faster, cheaper executor gives high quality for fewer tokens.
+Orchestrator Model
+Plans the work, makes design decisions, and reviews the result. Pick a top-tier model. You can also pick one per conversation from the Orchestrator row in the model menu.
+Executor Model
+Carries out the plan: searches, edits, builds, and tests. Pick a faster, cheaper model.
+Weekly Limit Remaining
+You have used some of your weekly limit, it will fully refresh in 2 days, 11 hours.
+Five Hour Limit Remaining
+You have used some of your 5-hour limit, it will fully refresh in 3 hours, 19 minutes.
+Control what the agent can access and run without asking for approval.
+Global Permissions
+Configure global allowed and denied resource permissions.
+Learn more.
+Permission preset
+Controls the actions the agent can take.
+Tool permissions
+Modify permissions for file and terminal tools.
+Network access rules
+Configure allowed and denied URLs for reading.
+Open
+Configure remote control, network secrets, environment variables, and runtime settings for your local and remote environments.
+Network secrets
++ Add secret
+Never exposed inside your environment. Injected by the proxy only on requests to allowed hosts.
+No global network secrets saved yet.
+Environment variables
++ Add variable
+Available directly inside your environment. Code running in the environment can read these values.
+No global environment variables saved yet.
