@@ -42,6 +42,7 @@ final class WorkspaceTools {
     void workspace(boolean active) {
         if (handle != null) handle.show(active && prefs.getBoolean("handle", false));
         workspace = active;
+        reading.chinese(active && prefs.getBoolean("chinese", true));
         page.getSettings().setTextZoom(active ? prefs.getInt("zoom", 100) : 100);
         setPrivate(prefs.getBoolean("private", false));
         if (!active) {
@@ -137,6 +138,15 @@ final class WorkspaceTools {
         row(box, button("缩小", () -> changeZoom(page.getSettings().getTextZoom()-10)), reset,
                 button("放大", () -> changeZoom(page.getSettings().getTextZoom()+10)));
         if (reading.available()) {
+            Switch chinese = new Switch(activity);
+            chinese.setText("常用控件简体中文");
+            chinese.setMinHeight(dp(52));
+            chinese.setChecked(prefs.getBoolean("chinese", true));
+            chinese.setOnCheckedChangeListener((b,on) -> {
+                reading.chinese(on);
+                prefs.edit().putBoolean("chinese", on).apply();
+            });
+            box.addView(chinese);
             Switch wrap = new Switch(activity);
             wrap.setText("代码块自动换行");
             wrap.setMinHeight(dp(52));

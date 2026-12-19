@@ -1,8 +1,18 @@
-# Orbit 0.4.0
+# Orbit 0.5.0
 
 自用、非官方的 [Antigravity Remote](https://antigravity.google.com/) Android 客户端。Android 10 起，使用手机自带的 Chromium WebView。没有打包浏览器内核。标准版使用 AndroidX WebKit 1.18.0 及其传递依赖。可选基础版只使用系统 API。
 
-**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 13。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+**旧版 GeckoView v1.0 已停用，GitHub Release 已撤下。** 新版本保留 dev.uminory.orbit，versionCode 升为 14。用相同密钥可覆盖安装。两个引擎的 Cookie 和缓存不共享，首次打开需要重新登录。覆盖安装不会删除旧引擎的私有数据。若需彻底清理，可清除应用存储再登录，这也会删除本机未同步的信息。
+
+## 0.5.0 常用控件汉化
+
+标准版默认开启简体中文。**双指长按网页约 0.6 秒 → 常用控件简体中文**，可随时切回原文，无需刷新。开关状态保存在本机。基础版和不支持隔离脚本的 WebView 保持网页原文。
+
+- 本地词典包含 254 条常用文案，覆盖新建与搜索对话、输入提示、语音、菜单、模型选择、文件下载、复制、设置和常见状态。按完整短语匹配，不翻译模型名称、长段文字或任意英文。没有对应词条或无法识别的控件保留原文。
+- 标准版在现有阅读隔离环境中处理按钮、菜单项、标签页、提示和输入框占位符等。只更新匹配的文字节点和显示属性，不替换整个控件，不修改输入值。按帧批量处理新控件和变化的标签，切回原文时保留页面在此期间更新的内容。
+- 跳过已识别的消息正文、代码、终端、可编辑文字、文件名和登录页。保护依赖网页标记，若网站把自定义名称显示为普通控件且恰好与词典完全相同，仍可能误译。可用开关核对原文。
+- 词典选自 [ypwhs/antigravity-zh-cn](https://github.com/ypwhs/antigravity-zh-cn) 和 [MilkorCoke/antigravity-web-zh-cn](https://github.com/MilkorCoke/antigravity-web-zh-cn)，另补充短语。未引入第三方脚本运行时、词条采集、联网翻译或自动更新。见 [词典](app/src/preview/assets/i18n/zh-CN.json)、[控件处理脚本](app/src/preview/assets/i18n/controls.js) 和 [MIT 许可及署名](app/src/preview/assets/i18n/NOTICE.txt)。三份文件随标准版 APK 分发。
+- 桌面测试命令为 `python3 checks/reading-check.py`。模拟页面覆盖顶层、跨域工作区框架、动态菜单、原文恢复、事件保留、登录跳转和排除区域。词条数量是内置词典规模，实际命中取决于网站版本和页面结构。
 
 ## 0.4.0 长对话和代码阅读
 
@@ -16,7 +26,7 @@
 
 查找交给 WebView 的 findAllAsync 和 findNext。关闭、离开工作区或 Activity 停止时清空查找栏，应用不保存或上传查找词。站点尚未加载的消息和虚拟列表中已卸载的部分可能搜不到。跳转根据页面中央可见的滚动容器定位，历史消息加载或页面重新布局可能使恢复位置有偏差。
 
-标准版在独立于下载通道的 WebKit 脚本环境运行 Reading.java。来源限 HTTPS 的 antigravity.google.com 及工作区内的 antigravity.static.usercontent.goog 框架。脚本用可信按下事件标记当前框架，向应用传递固定状态词。跳转时在页面内短暂保留滚动位置，换行只对普通 pre 和其中的 code 生效，排除常见编辑器、可编辑区域和 grid。阅读脚本不读取对话、表单、剪贴板或 Cookie，不改写网络函数。基础版和不支持隔离脚本的 WebView 使用系统整页滚动，不提供换行开关和跳转撤销。
+标准版在独立于下载通道的 WebKit 脚本环境运行 Reading.java。来源限 HTTPS 的 antigravity.google.com 及工作区内的 antigravity.static.usercontent.goog 框架。脚本用可信按下事件标记当前框架，向应用传递固定状态词。跳转时在页面内短暂保留滚动位置，换行只对普通 pre 和其中的 code 生效，排除常见编辑器、可编辑区域和 grid。阅读脚本不向原生层传送网页文字，不读取表单值、剪贴板或 Cookie，不改写网络函数。基础版和不支持隔离脚本的 WebView 使用系统整页滚动，不提供换行开关和跳转撤销。
 
 本地可用 Python Playwright 和 Chromium 运行 `python3 checks/reading-check.py`，在模拟页面验证普通与倒序列表、撤销、动态代码、登录页和跨域限制。真机请同时验证输入法、横竖屏切换、单手按钮拖动、文件下载和网页语音。
 
